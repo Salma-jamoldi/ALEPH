@@ -67,6 +67,54 @@
 #include <algorithm>
 #include <typeinfo>
 
+namespace FCCAnalyses { namespace MCTruthMatching{
+
+struct RPtoMCLinks{
+    ROOT::VecOps::RVec<int> recind;
+    ROOT::VecOps::RVec<int> mcind; 
+};
+inline RPtoMCLinks build_RP2MC_via_track(
+    const ROOT::VecOps::RVec<edm4hep::ReconstructedParticleData>& reco,
+    const ROOT::VecOps::RVec<podio::ObjectID>& rp_track_idx,
+    const ROOT::VecOps::RVec<podio::ObjectID>& link_from,
+    const ROOT::VecOps::RVec<podio::ObjectID>& link_to,
+    const ROOT::VecOps::RVec<float>& link_weight) {
+    
+    // 1. Map track index to the highest-weight MC particle index
+    std::unordered_map<int, std::pair<int, float>> track_to_mc;
+    for (size_t i = 0; i < link_from.size(); ++i) {
+        int trk = link_from[i].index;
+        int mc = link_to[i].index;
+        float w = link_weight[i];
+        
+        auto it = track_to_mc.find(trk);
+        if (it == track_to_mc.end() || w > it->second.second) {
+            track_to_mc[trk] = {mc, w};
+        }
+    }
+
+    // 2. Loop through Reconstructed Particles and perform the matching
+    RPtoMCLinks out; // Allocates an empty instance of custom structure (out) to start storing the final successful reco-to-MC matches.
+    for (size_t rp = 0; rp < reco.size(); ++rp) {
+        int t_begin = reco[rp].tracks_begin;
+        int t_end = reco[rp].tracks_end;
+        
+        for (int t = t_begin; t < t_end; ++t) {
+            int trk = rp_track_idx[t].index;
+            auto it = track_to_mc.find(trk);
+            
+            if (it != track_to_mc.end()) {
+                out.recind.push_back(rp);
+                out.mcind.push_back(it->second.first);
+            }
+        }
+    }
+    return out;
+}
+
+} 
+} 
+
 
 namespace FCCAnalyses { namespace AlephSelection {
 
@@ -127,6 +175,195 @@ struct sel_charged {
     return result;
   }
 };
+
+inline ROOT::VecOps::RVec<FCCAnalysesJetConstituentsData> get_MCindex(
+  const ROOT::VecOps::RVec<int> &recind,
+  const ROOT::VecOps::RVec<int> &mcind,
+  const ROOT::VecOps::RVec<edm4hep::ReconstructedParticleData> &RecPart,
+  const std::vector<std::vector<int>> &indices
+)
+
+{
+  ROOT::VecOps::RVec<int> mc_index(RecPart.size(), -1);
+  for (size_t k=0; k<recind.size(); ++k)
+    mc_index[recind[k]] = mcind[k];
+
+  ROOT::VecOps::RVec<FCCAnalysesJetConstituentsData> out;
+    for (const auto &jet_index : indices) {
+      FCCAnalysesJetConstituentsData tmp;
+      for (const auto &const_index : jet_index)
+        tmp.push_back(static_cast<float>(mc_index.at(const_index)));
+      out.push_back(tmp);
+    }
+    return out;
+  }
+inline ROOT::VecOps::RVec<FCCAnalysesJetConstituentsData> get_true_p_from_index(
+    const ROOT::VecOps::RVec<FCCAnalysesJetConstituentsData> &mcIndexNested,
+    const ROOT::VecOps::RVec<edm4hep::MCParticleData> &mcParticle)
+  
+  {
+    ROOT::VecOps::RVec<FCCAnalysesJetConstituentsData> out;
+    for (const auto &jet_idx : mcIndexNested) {
+      FCCAnalysesJetConstituentsData tmp;
+      for (float idxf : jet_idx){
+        int idx = static_cast<int>(idxf);
+        if (idx>=0){
+          const auto &p = mcParticle.at(idx).momentum;
+          tmp.push_back(std::sqrt(p.x*p.x + p.y*p.y + p.z*p.z));
+        } else {
+          tmp.push_back(-9999.f);
+        }
+      }
+      out.push_back(tmp);
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------
+// Additions for the Z -> tau tau (1-prong vs 3-prong) treemaker.
+// Add these inside the existing `AlephSelection` namespace in analyzer.h,
+// alongside get_constituent_trackChi2 / get_isType / etc.
+//
+// Type notes (please check against your actual analyzer.h before compiling):
+//  - jetc  : the object returned by JetConstituentsUtils::build_constituents_cluster,
+//            i.e. the same type already consumed by get_constituent_trackChi2.
+//            Written below as FCCAnalysesJetConstituents to match FCCAnalyses
+//            convention (vector-of-jets of RVec<edm4hep::ReconstructedParticleData>);
+//            substitute your header's actual typedef if it differs.
+//  - flag arrays (pfcand_isChargedHad, pfcand_isMu, pfcand_isEl) are
+//            RVec<RVec<bool>>, one outer entry per jet, matching what
+//            AlephSelection::get_isType already returns.
+// ---------------------------------------------------------------------------
+
+// Charged multiplicity per jet -> tau prong count.
+ROOT::VecOps::RVec<int> count_charged(
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<bool>> isChargedHad,
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<bool>> isMu,
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<bool>> isEl) {
+  ROOT::VecOps::RVec<int> result;
+  for (size_t i = 0; i < isChargedHad.size(); ++i) {
+    int n = 0;
+    for (size_t j = 0; j < isChargedHad.at(i).size(); ++j) {
+      if (isChargedHad.at(i).at(j) || isMu.at(i).at(j) || isEl.at(i).at(j)) ++n;
+    }
+    result.push_back(n);
+  }
+  return result;
+}
+
+// True if every charged constituent in the jet is a charged hadron (none
+// flagged isMu/isEl) - vetoes tau->e/mu nu-nu without touching dE/dx.
+ROOT::VecOps::RVec<bool> all_charged_are_hadronic(
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<bool>> isChargedHad,
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<bool>> isMu,
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<bool>> isEl) {
+  ROOT::VecOps::RVec<bool> result;
+  for (size_t i = 0; i < isChargedHad.size(); ++i) {
+    bool ok = true;
+    for (size_t j = 0; j < isChargedHad.at(i).size(); ++j) {
+      bool charged = isChargedHad.at(i).at(j) || isMu.at(i).at(j) || isEl.at(i).at(j);
+      if (charged && !isChargedHad.at(i).at(j)) ok = false;  // charged but not hadronic -> lepton
+    }
+    result.push_back(ok);
+  }
+  return result;
+}
+
+// Total constituent count per jet (charged + neutral) - compared against
+// jet_nCharged to veto extra pi0/photons from rho/a1 decays.
+ROOT::VecOps::RVec<int> count_total(
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<bool>> isChargedHad,
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<bool>> isMu,
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<bool>> isEl,
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<bool>> isGamma,
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<bool>> isNeutralHad) {
+  ROOT::VecOps::RVec<int> result;
+  for (size_t i = 0; i < isChargedHad.size(); ++i) {
+    result.push_back(static_cast<int>(isChargedHad.at(i).size()));
+  }
+  return result;
+}
+
+// Per-jet max(|value|) over constituents - used for the |d0|/|z0| proximity
+// cut. Entries of -999 (neutral constituents with no track) are skipped.
+ROOT::VecOps::RVec<float> max_abs_per_jet(
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<float>> values) {
+  ROOT::VecOps::RVec<float> result;
+  for (size_t i = 0; i < values.size(); ++i) {
+    float m = 0;
+    for (size_t j = 0; j < values.at(i).size(); ++j) {
+      float v = values.at(i).at(j);
+      if (v == -999) continue;
+      if (std::abs(v) > m) m = std::abs(v);
+    }
+    result.push_back(m);
+  }
+  return result;
+}
+
+// Per-jet min TPC hit count, restricted to charged constituents only
+// (neutrals have no track and are ignored, not treated as failing the cut).
+ROOT::VecOps::RVec<int> min_TPChits_charged(
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<int>> nTrackHits_TPC,
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<bool>> isChargedHad,
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<bool>> isMu,
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<bool>> isEl) {
+  ROOT::VecOps::RVec<int> result;
+  for (size_t i = 0; i < nTrackHits_TPC.size(); ++i) {
+    int m = -1;
+    for (size_t j = 0; j < nTrackHits_TPC.at(i).size(); ++j) {
+      bool charged = isChargedHad.at(i).at(j) || isMu.at(i).at(j) || isEl.at(i).at(j);
+      if (!charged) continue;
+      int hits = nTrackHits_TPC.at(i).at(j);
+      if (m == -1 || hits < m) m = hits;
+    }
+    result.push_back(m);
+  }
+  return result;
+}
+
+// Mass of each jet's summed four-vector (the "visible tau mass": includes
+// any neutrals - e.g. bremsstrahlung photons - that fell in the jet).
+// jet_p4 is the RVec<TLorentzVector>-like object from
+// JetConstituentsUtils::compute_tlv_jets; adjust the .M() call if your
+// build uses ROOT::Math::PxPyPzEVector instead (same interface).
+ROOT::VecOps::RVec<float> get_masses(
+    ROOT::VecOps::RVec<TLorentzVector> jet_p4) {
+  ROOT::VecOps::RVec<float> result;
+  for (size_t i = 0; i < jet_p4.size(); ++i) {
+    result.push_back(jet_p4.at(i).M());
+  }
+  return result;
+}
+
+// Invariant mass built from the charged constituents only, per jet - i.e.
+// the mass of the pion system itself (trivial = pion mass for 1-prong;
+// the 3-pion system mass, e.g. probing the a1 resonance, for 3-prong).
+ROOT::VecOps::RVec<float> get_charged_invmass(
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<float>> px,
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<float>> py,
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<float>> pz,
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<float>> e,
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<bool>> isChargedHad,
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<bool>> isMu,
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<bool>> isEl) {
+  ROOT::VecOps::RVec<float> result;
+  for (size_t i = 0; i < px.size(); ++i) {
+    double sumPx = 0, sumPy = 0, sumPz = 0, sumE = 0;
+    for (size_t j = 0; j < px.at(i).size(); ++j) {
+      bool charged = isChargedHad.at(i).at(j) || isMu.at(i).at(j) || isEl.at(i).at(j);
+      if (!charged) continue;
+      sumPx += px.at(i).at(j);
+      sumPy += py.at(i).at(j);
+      sumPz += pz.at(i).at(j);
+      sumE  += e.at(i).at(j);
+    }
+    double m2 = sumE * sumE - sumPx * sumPx - sumPy * sumPy - sumPz * sumPz;
+    result.push_back(m2 > 0 ? std::sqrt(m2) : -std::sqrt(-m2));
+  }
+  return result;
+}
+
 
 /// Filters events based on their class bit (RVec-compatible)
 struct sel_class_filter {
