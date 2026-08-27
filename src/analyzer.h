@@ -1051,6 +1051,48 @@ rv::RVec<rv::RVec<float>> get_PID_pvalue(const rv::RVec<rv::RVec<std::array<doub
   return values;
 }
 
+
+// Re-order a track-indexed collection through the ReconstructedParticle->Track
+// relation: entry j of the result is the object that relation entry j points at.
+// ReconstructedParticle::tracks_begin is an offset into that relation, not a
+// track index, and in the ALEPH files the two are not parallel; after this
+// re-ordering coll.at(p.tracks_begin) is correct, and neutral particles
+// (tracks_begin == number of links) fall outside the collection.
+template <typename T>
+rv::RVec<T> reindexByRPLink(const rv::RVec<T> &coll,
+                            const rv::RVec<int> &rpTrackIndex) {
+  rv::RVec<T> out;
+  out.reserve(rpTrackIndex.size());
+  for (int idx : rpTrackIndex) {
+    // Out-of-range relation entry = corrupt input: fail loudly rather than
+    // emit a default element that downstream size guards would accept.
+    if (idx < 0 || idx >= static_cast<int>(coll.size()))
+      throw std::runtime_error(
+          "reindexByRPLink: RP->Track relation entry out of range");
+    out.push_back(coll.at(idx));
+  }
+  return out;
+}
+
+// Field [T] of a data run from the RunInformation words (beam energy,
+// polarity, magnet current [mA], two compensation-coil currents [mA], ...),
+// following ALEPHLIB ALFIEL; runs above 6000 are stored with negative polarity.
+inline double alephFieldFromRunInfo(const rv::RVec<float>& runInfo, unsigned int run) {
+  using namespace AlephUnits;
+  if (runInfo.size() < 5) return kBzNominal;
+  const double pola = runInfo[1], ica = runInfo[3], icb = runInfo[4];
+  double curr = runInfo[2];
+  if (run > 14000 && run < 25000) curr -= kCurrent92OffsetmA;
+  const double ccor = (ica < kCompCoilMinmA || icb < kCompCoilMinmA) ? kCompCoilOffCorr : 1.;
+  double fieldkG = pola * curr * ccor * kFieldNominalkG / kCurrentNominalmA;
+  if (run > 6000) fieldkG = -fieldkG;
+  // run-specific values fixed by ALEPH
+  if (run == 11961) fieldkG = 15.011;
+  if (run == 25261 || run == 25265) fieldkG = 15.021;
+  return fieldkG * 1e3 / kGaussPerTesla;
+}
+
+>>>>>>> 
 // Return a new collection (same type) with D0 signs flipped.
 ROOT::VecOps::RVec<edm4hep::TrackState>
 flipD0_copy(const ROOT::VecOps::RVec<edm4hep::TrackState>& tracks) {
@@ -1503,7 +1545,7 @@ ROOT::VecOps::RVec<edm4hep::TrackState>
 V0rejection_ALEPH(
     const ROOT::VecOps::RVec<edm4hep::TrackState>& np_tracks,
     const FCCAnalysesVertex& PV,
-    double solenoidBz = 1.5,
+    double solenoidBz = AlephUnits::kBzNominal,
     bool inclusive = false)
 {
     int nTr = np_tracks.size();
@@ -1548,22 +1590,23 @@ V0rejection_ALEPH(
     return result;
 }
 
-// SV finding with all ALEPH-specific defaults: 1.5 T field, ALEPH-tuned V0 rejection,
-// dR prefilter enabled. Set inclusive_v0=true to match ntuplizer behaviour exactly.
+// SV finding with the ALEPH-tuned V0 rejection and the dR prefilter enabled.
+// Set inclusive_v0=true to match ntuplizer behaviour exactly.
 ROOT::VecOps::RVec<FCCAnalysesVertex>
 get_SV_event_ALEPH(
     const ROOT::VecOps::RVec<edm4hep::TrackState>& np_tracks,
     const ROOT::VecOps::RVec<edm4hep::TrackState>& all_tracks,
     const FCCAnalysesVertex& PV,
+    double solenoidBz,
     double dR_cut = 0.8,
     bool inclusive_v0 = false)
 {
-    auto tracks_no_v0 = V0rejection_ALEPH(np_tracks, PV, 1.5, inclusive_v0);
+    auto tracks_no_v0 = V0rejection_ALEPH(np_tracks, PV, solenoidBz, inclusive_v0);
     return FCCAnalyses::VertexFinderLCFIPlus::get_SV_event(
         tracks_no_v0, all_tracks, PV,
         false,         // V0 rejection already done above with ALEPH constraints
         10., 10., 5., // chi2_cut, invM_cut, chi2Tr_cut
-        1.5,           // solenoidBz [T]
+        solenoidBz,    // [T]
         dR_cut,       // dR_cut for prefiltering
         true,          // require opposite-charge seed pairs (matches FCCAnalyses@3a4de97 VertexSeed_best)
         false          // LOOSE V0 constraints in per-pair seed screening.
@@ -1730,7 +1773,7 @@ FCCAnalyses::VertexingUtils::FCCAnalysesV0
 get_V0s_ALEPH(
     const ROOT::VecOps::RVec<edm4hep::TrackState>& np_tracks,
     const FCCAnalysesVertex& PV,
-    double solenoidBz = 1.5, bool loose_mass_window = false,
+    double solenoidBz = AlephUnits::kBzNominal, bool loose_mass_window = false,
     double dR_pair_cut = -1., bool exclusive_tracks = false)
 {
   if (loose_mass_window){
