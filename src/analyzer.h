@@ -302,6 +302,91 @@ ROOT::VecOps::RVec<float> max_abs_per_jet(
   return result;
 }
 
+// Check that all constituents in a jet (given by their MC indices, as
+// float per get_MCindex's convention) share the same production vertex,
+// coordinate-by-coordinate, within `tol`. Returns false if fewer than
+// 2 valid MC matches exist (nothing to compare).
+bool jet_same_vertex(const ROOT::VecOps::RVec<float>& jet_mc_index,
+                      const ROOT::VecOps::RVec<float>& MC_vertex_x,
+                      const ROOT::VecOps::RVec<float>& MC_vertex_y,
+                      const ROOT::VecOps::RVec<float>& MC_vertex_z,
+                      float tol=1e-6){
+    std::vector<int> idx;
+    for (float f: jet_mc_index){
+      int i = static_cast<int>(f);
+      if (i>=0) idx.push_back(i);
+    }
+    if (idx.size()<2) return false; //nothing to compare->can't confirm
+
+    for (size_t a = 0; a < idx.size(); ++a){
+      for (size_t b = a+1; b < idx.size(); ++b){
+        float dx = std::abs(MC_vertex_x[idx[a]]-MC_vertex_x[idx[b]]);
+        float dy = std::abs(MC_vertex_y[idx[a]]-MC_vertex_y[idx[b]]);
+        float dz = std::abs(MC_vertex_z[idx[a]]-MC_vertex_z[idx[b]]);
+        if (dx > tol || dy > tol || dz > tol) return false;
+      }
+    }
+    return true;
+}
+
+// Given jet3's matched pion MC indices, find the tau neutrino that shares
+// their production vertex (i.e. came from the same tau decay), within tol.
+// Returns -1 if none found.
+int find_nu_tau_same_vertex(const ROOT::VecOps::RVec<float>& jet_mc_index,
+                             const ROOT::VecOps::RVec<edm4hep::MCParticleData>& particles,
+                             const ROOT::VecOps::RVec<float>& MC_vertex_x,
+                             const ROOT::VecOps::RVec<float>& MC_vertex_y,
+                             const ROOT::VecOps::RVec<float>& MC_vertex_z,
+                             float tol = 1e-3f) {
+    // reference vertex = first valid matched pion's vertex
+    int ref = -1;
+    for (float f : jet_mc_index) { int i=(int)f; if (i>=0) { ref=i; break; } }
+    if (ref < 0) return -1;
+    float rx = MC_vertex_x[ref], ry = MC_vertex_y[ref], rz = MC_vertex_z[ref];
+
+    for (size_t i = 0; i < particles.size(); ++i) {
+        if (std::abs(particles[i].PDG) != 16) continue;   // nu_tau / anti-nu_tau
+        float dx = std::abs(MC_vertex_x[i]-rx);
+        float dy = std::abs(MC_vertex_y[i]-ry);
+        float dz = std::abs(MC_vertex_z[i]-rz);
+        if (dx<tol && dy<tol && dz<tol) return (int)i;
+    }
+    return -1;
+}
+
+// Build the invariant mass of the 3 truth pions + the matched nu_tau,
+// i.e. the reconstructed truth-level tau mass. Returns -1 if incomplete.
+float truth_tau_mass_3pi_nu(const ROOT::VecOps::RVec<float>& jet_mc_index,
+                             const ROOT::VecOps::RVec<edm4hep::MCParticleData>& particles,
+                             const ROOT::VecOps::RVec<float>& MC_vertex_x,
+                             const ROOT::VecOps::RVec<float>& MC_vertex_y,
+                             const ROOT::VecOps::RVec<float>& MC_vertex_z,
+                             float tol = 1e-3f) {
+    int nu_idx = find_nu_tau_same_vertex(jet_mc_index, particles, MC_vertex_x, MC_vertex_y, MC_vertex_z, tol);
+    if (nu_idx < 0) return -1.0f;
+
+    double E=0, px=0, py=0, pz=0;
+    int n_pi = 0;
+    for (float f : jet_mc_index) {
+        int i = (int)f;
+        if (i < 0) continue;
+        const auto& p = particles[i];
+        double m = p.mass;
+        double ppx=p.momentum.x, ppy=p.momentum.y, ppz=p.momentum.z;
+        double e = std::sqrt(ppx*ppx+ppy*ppy+ppz*ppz+m*m);
+        E+=e; px+=ppx; py+=ppy; pz+=ppz;
+        n_pi++;
+    }
+    if (n_pi < 3) return -1.0f;   // require all 3 pions matched
+
+    const auto& nu = particles[nu_idx];
+    double npx=nu.momentum.x, npy=nu.momentum.y, npz=nu.momentum.z;
+    double ne = std::sqrt(npx*npx+npy*npy+npz*npz);  // neutrino treated massless
+    E+=ne; px+=npx; py+=npy; pz+=npz;
+
+    double m2 = E*E - px*px - py*py - pz*pz;
+    return m2 > 0 ? (float)std::sqrt(m2) : -1.0f;
+}
 // Per-jet min TPC hit count, restricted to charged constituents only
 // (neutrals have no track and are ignored, not treated as failing the cut).
 ROOT::VecOps::RVec<int> min_TPChits_charged(
