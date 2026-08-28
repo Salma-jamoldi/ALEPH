@@ -1092,7 +1092,6 @@ inline double alephFieldFromRunInfo(const rv::RVec<float>& runInfo, unsigned int
   return fieldkG * 1e3 / kGaussPerTesla;
 }
 
->>>>>>> 
 // Return a new collection (same type) with D0 signs flipped.
 ROOT::VecOps::RVec<edm4hep::TrackState>
 flipD0_copy(const ROOT::VecOps::RVec<edm4hep::TrackState>& tracks) {
