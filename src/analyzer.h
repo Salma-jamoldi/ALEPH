@@ -284,7 +284,7 @@ ROOT::VecOps::RVec<int> count_total(
   }
   return result;
 }
-
+/*
 // Per-jet max(|value|) over constituents - used for the |d0|/|z0| proximity
 // cut. Entries of -999 (neutral constituents with no track) are skipped.
 ROOT::VecOps::RVec<float> max_abs_per_jet(
@@ -301,7 +301,26 @@ ROOT::VecOps::RVec<float> max_abs_per_jet(
   }
   return result;
 }
-
+*/
+ROOT::VecOps::RVec<float> max_abs_per_jet_charged(
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<float>> values,
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<bool>> isChargedHad,
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<bool>> isMu,
+    ROOT::VecOps::RVec<ROOT::VecOps::RVec<bool>> isEl) {
+  ROOT::VecOps::RVec<float> result;
+  for (size_t i = 0; i < values.size(); ++i) {
+    float m = 0;
+    for (size_t j = 0; j < values.at(i).size(); ++j) {
+      bool charged = isChargedHad.at(i).at(j) || isMu.at(i).at(j) || isEl.at(i).at(j);
+      if (!charged) continue;
+      float v = values.at(i).at(j);
+      if (v == -999) continue;
+      if (std::abs(v) > m) m = std::abs(v);
+    }
+    result.push_back(m);
+  }
+  return result;
+}
 // Check that all constituents in a jet (given by their MC indices, as
 // float per get_MCindex's convention) share the same production vertex,
 // coordinate-by-coordinate, within `tol`. Returns false if fewer than

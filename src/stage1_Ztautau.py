@@ -31,7 +31,7 @@ class Analysis():
             self.process_list = {"data": {"fraction": self.ana_args.fraction}}
             self.n_threads = 1
         else:
-            self.output_dir = os.path.join(base_user_eos, "final")
+            self.output_dir = os.path.join(base_user_eos, "E")
             self.process_list = {"MC": {"fraction": self.ana_args.fraction}}
             self.n_threads = 1
  
@@ -100,7 +100,7 @@ class Analysis():
         df = df.Define("jetc", "JetConstituentsUtils::build_constituents_cluster(RecoParticles, _jetc)")
         df = df.Define("jetConstituentsTypes", "AlephSelection::build_constituents_Types()(ParticleID, _jetc)")
         df = df.Define("event_njet", "JetConstituentsUtils::count_jets(jetc)")
-        df = df.Filter("event_njet == 2") #exactly two tau hemispheres
+        df = df.Filter("event_njet == 2", "2jets") #exactly two tau hemispheres
 
 
         if not self.ana_args.doData:
@@ -123,7 +123,7 @@ class Analysis():
         df = df.Define("jet_nCharged", "AlephSelection::count_charged(pfcand_isChargedHad, pfcand_isMu, pfcand_isEl)")
  
         # Select one 1-prong hemisphere and one 3-prong hemisphere (either jet index)
-        df = df.Filter("(jet_nCharged[0]==1 && jet_nCharged[1]==3) || (jet_nCharged[0]==3 && jet_nCharged[1]==1)")
+        df = df.Filter("(jet_nCharged[0]==1 && jet_nCharged[1]==3) || (jet_nCharged[0]==3 && jet_nCharged[1]==1)", "1p3p_topology")
 
         """
         Prong count alone does not mean "pion": 1-prong is dominated by
@@ -134,25 +134,11 @@ class Analysis():
         charged hadron, not e or mu - removes tau->e/mu nu-nu directly.
         """
         df = df.Define("jet_isHadronic", "AlephSelection::all_charged_are_hadronic(pfcand_isChargedHad, pfcand_isMu, pfcand_isEl)")
-        #df = df.Filter("jet_isHadronic[0] && jet_isHadronic[1]") what we had initially
-        #df = df.Filter("jet_isHadronic[1]")
         # (b) no extra neutrals: total constituent count == charged count,
         # i.e. no accompanying pi0/photon - isolates pi-nu and 3pi-nu
         # specifically, excluding rho->pi pi0 and a1->3pi pi0.
         df = df.Define("j3", "jet_nCharged[0]==3 ? 0 : 1")
-        df = df.Filter("jet_isHadronic[j3]")
-
-        """
-        i don't look at neutrals anymore
-        df = df.Define("jet_nTotal", "AlephSelection::count_total(pfcand_isChargedHad, pfcand_isMu, pfcand_isEl, pfcand_isGamma, pfcand_isNeutralHad)")
-        df = df.Filter("jet_nTotal[0]==jet_nCharged[0] && jet_nTotal[1]==jet_nCharged[1]")
-
-        
-        What remains (Cabibbo-suppressed tau->K nu, tau->K pi pi nu, etc.)
-        cannot be separated from pions by kinematics/topology - that is
-        what dE/dx is for. In MC, quantify/veto it via pfcand_mc_pdg; in
-        data, treat it as a small purity systematic from the known BRs.
-        """
+        df = df.Filter("jet_isHadronic[j3]", "3prong_hadronic")
 
         # ------------------------------------------------------------
         # Vertex-proximity / TPC-crossing quality cuts
@@ -162,34 +148,37 @@ class Analysis():
         # build; if they are missing, AlephSelection::get_constituent_d0/z0 in
         # analyzer_additions.h are drop-in replacements with the same output shape.
 
-        df = df.Define("TrackStateFlipped", f"AlephSelection::flipD0_copy( {coll['TrackState']} )")
-        df = df.Define("pfcand_d0", "JetConstituentsUtils::get_d0(jetc, TrackStateFlipped)")
-        df = df.Define("pfcand_z0", "JetConstituentsUtils::get_z0(jetc, TrackStateFlipped)")
+        
+        df = df.Define("TrackStateFlipped",f"AlephSelection::flipD0_copy( {coll['TrackState']} )")
+        # re-index through the RecoParticle->Track relation so that .at(tracks_begin) picks the particle's own track
+        df = df.Define("TrackStateByRP", "AlephSelection::reindexByRPLink(TrackStateFlipped, _RecoParticles_tracks.index)")
+        df = df.Define("pfcand_d0",         "AlephSelection::get_constituent_trackParam(jetc, TrackStateByRP, 0)")
+        df = df.Define("pfcand_z0",         "AlephSelection::get_constituent_trackParam(jetc, TrackStateByRP, 1)")
  
         # Per-jet worst-case |d0|, |z0| over its constituents - NEW helper.
         # Thresholds below (cm) are placeholders: tau flight cτ ≈ 87 μm, so
         # genuine 1-/3-prong decay products should sit very close to the
         # primary vertex; tune against your beamspot/IP resolution.
-        df = df.Define("jet_max_absd0", "AlephSelection::max_abs_per_jet(pfcand_d0)")
-        df = df.Define("jet_max_absz0", "AlephSelection::max_abs_per_jet(pfcand_z0)")
+        df = df.Define("jet_max_absd0", "AlephSelection::max_abs_per_jet_charged(pfcand_d0, pfcand_isChargedHad, pfcand_isMu, pfcand_isEl)")
+        df = df.Define("jet_max_absz0", "AlephSelection::max_abs_per_jet_charged(pfcand_z0, pfcand_isChargedHad, pfcand_isMu, pfcand_isEl)")
 
         
         df = df.Filter("jet_max_absd0[0]<2 && jet_max_absd0[1]<2 && "
-               "jet_max_absz0[0]<10 && jet_max_absz0[1]<10")
+               "jet_max_absz0[0]<10 && jet_max_absz0[1]<10", "IP_cuts")
         # Require every charged constituent to actually cross the TPC
         # (reuses the existing hit-counting helper from the qq analysis).
         df = df.Define("pfcand_nTrackHits_TPC", f"AlephSelection::get_constituent_nTrackHits_TPC(jetc, Tracks, _Tracks_subdetectorHitNumbers)")
         df = df.Define("jet_min_TPChits_charged", "AlephSelection::min_TPChits_charged(pfcand_nTrackHits_TPC, pfcand_isChargedHad, pfcand_isMu, pfcand_isEl)")
-        df = df.Filter("jet_min_TPChits_charged[0] > 0 && jet_min_TPChits_charged[1] > 0")
+        df = df.Filter("jet_min_TPChits_charged[0] > 0 && jet_min_TPChits_charged[1] > 0", "TPC_hits")
 
         # ------------------------------------------------------------
         # Pion kinematics (= the tau daughters)
         # ------------------------------------------------------------
         df = df.Define("pfcand_e",  "JetConstituentsUtils::get_e(jetc)")
 
-        df = df.Filter(f"All(pfcand_e[0] > 0.01*{E_cm}) && All(pfcand_e[1] > 0.01*{E_cm})")
+        df = df.Filter(f"All(pfcand_e[0] > 0.01*{E_cm}) && All(pfcand_e[1] > 0.01*{E_cm})", "per_track_energy")
 
-        df = df.Filter(f"(Sum(pfcand_e[0] + Sum(pfcand_e[1])) > 0.1*{E_cm})")
+        df = df.Filter(f"(Sum(pfcand_e[0] + Sum(pfcand_e[1])) > 0.1*{E_cm})", "total_energy")
         df = df.Define("pfcand_p",  "JetConstituentsUtils::get_p(jetc)")
         df = df.Define("pfcand_px", "JetConstituentsUtils::get_px(jetc)")
         df = df.Define("pfcand_py", "JetConstituentsUtils::get_py(jetc)")
@@ -264,6 +253,7 @@ class Analysis():
         df = df.Define("pfcand3_dEdx_wires_value",  "pfcand_dEdx_wires_value[j3]")
         df = df.Define("pfcand3_dEdx_wires_type",   "pfcand_dEdx_wires_type[j3]")
         df = df.Define("pfcand3_dEdx_wires_error",   "pfcand_dEdx_wires_error[j3]")
+        
 
         
         if not self.ana_args.doData:
@@ -290,6 +280,10 @@ class Analysis():
             df = df.Define("truth_tau3pi_mass",
             "AlephSelection::truth_tau_mass_3pi_nu(jet3_mc_index, MCParticles, "
             "MC_vertex_x, MC_vertex_y, MC_vertex_z, 1e-3f)")
+
+        report = df.Report()
+        report.Print() 
+
         return df
         
 
@@ -320,6 +314,6 @@ class Analysis():
             "pfcand_PID_pval_wires_kaon", "pfcand_PID_pval_wires_proton",
  
             "pfcand_mc_pdg", "pfcand3_dEdx_wires_type", "pfcand3_dEdx_wires_value", "pfcand3_dEdx_wires_error", "pfcand3_p", "pfcand3_charge", "tau3_visible_mass", "pfcand3_mc_pdg", "pfcand3_isMu",
-            "pfcand3_isEl", "pfcand3_isGamma", "pfcand3_isChargedHad", "pfcand3_isNeutralHad", "jet3_same_vertex", "truth_tau3pi_mass"
+            "pfcand3_isEl", "pfcand3_isGamma", "pfcand3_isChargedHad", "pfcand3_isNeutralHad", "jet3_same_vertex", "truth_tau3pi_mass", "tau3_charged_mass"
         ]
  
