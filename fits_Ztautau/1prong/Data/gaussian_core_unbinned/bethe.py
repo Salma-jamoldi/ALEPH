@@ -14,7 +14,7 @@ PARTICLE_NAME = "pion"                   # used in plot titles / output names
 MASS_GEV = 0.13957                      # charged-particle mass, GeV (K+/-: 0.493677, pi: 0.13957, p: 0.93827)
 OUTPUT_DIR = "bethe_bloch_fit"
 
-NTUPLE_PATH = "/eos/user/s/sjamoldi/stage1_Ztautau/final/MC.root"
+NTUPLE_PATH = "/eos/user/s/sjamoldi/stage1_Ztautau/data2_try/1994.root"
 TREE_NAME = "events"
 MOMENTUM_BRANCH = "pfcand3_p"  # the x_axis branch used when the dE/dx bins were made
 
@@ -232,7 +232,7 @@ resid_graph.GetYaxis().SetLabelSize(0.07)
 resid_graph.GetXaxis().SetTitleOffset(1.2)
 resid_graph.Draw("AP")
 
-zero_line = ROOT.TLine(0.0, 0, 25.7, 0)
+zero_line = ROOT.TLine(0.0, 0, 32.5, 0)
 zero_line.SetLineColor(ROOT.kBlack)
 zero_line.SetLineWidth(2)
 zero_line.Draw("same")

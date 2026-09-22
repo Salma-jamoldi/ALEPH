@@ -1,0 +1,1 @@
+First try to fit pions from Z->tautau; with the Double Sided CB sometimes it didn't converge so we also tried a gaussian aas an initial approach but it didnt work. This is the first try. The actual work (that worked) is in the fits_Ztautau folder.

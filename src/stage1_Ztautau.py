@@ -24,14 +24,14 @@ class Analysis():
         """
 
         base_user_eos = "/eos/user/s/sjamoldi/stage1_Ztautau"
-
-        self.input_dir = "/eos/user/s/sjamoldi/Ztautau/processed"
         if self.ana_args.doData:
-            self.output_dir = os.path.join(base_user_eos, "data1")
-            self.process_list = {"data": {"fraction": self.ana_args.fraction}}
+            self.input_dir = "/eos/experiment/fcc/ee/analyses/case-studies/aleph/LEP1_DATA/"
+            self.output_dir = os.path.join(base_user_eos, "data2_try") 
+            self.process_list = {"1994": {"fraction": self.ana_args.fraction}}
             self.n_threads = 1
         else:
-            self.output_dir = os.path.join(base_user_eos, "E")
+            self.input_dir = "/eos/user/s/sjamoldi/Ztautau/processed"
+            self.output_dir = os.path.join(base_user_eos, "E_1p3p")
             self.process_list = {"MC": {"fraction": self.ana_args.fraction}}
             self.n_threads = 1
  
@@ -140,6 +140,8 @@ class Analysis():
         df = df.Define("j3", "jet_nCharged[0]==3 ? 0 : 1")
         df = df.Filter("jet_isHadronic[j3]", "3prong_hadronic")
 
+        df = df.Define("j1", "jet_nCharged[0]==1 ? 0 : 1")
+
         # ------------------------------------------------------------
         # Vertex-proximity / TPC-crossing quality cuts
         # ------------------------------------------------------------
@@ -239,9 +241,11 @@ class Analysis():
         df = df.Define("pfcand3_isGamma",      "pfcand_isGamma[j3]")
         df = df.Define("pfcand3_isChargedHad", "pfcand_isChargedHad[j3]")
         df = df.Define("pfcand3_isNeutralHad", "pfcand_isNeutralHad[j3]")
+        df = df.Define("pfcand1_isChargedHad", "pfcand_isChargedHad[j1]")
 
         df = df.Define("pfcand3_e",  "pfcand_e[j3]")
         df = df.Define("pfcand3_p",  "pfcand_p[j3]")
+        df = df.Define("pfcand1_p",  "pfcand_p[j1]")
         df = df.Define("pfcand3_px", "pfcand_px[j3]")
         df = df.Define("pfcand3_py", "pfcand_py[j3]")
         df = df.Define("pfcand3_pz", "pfcand_pz[j3]")
@@ -253,11 +257,17 @@ class Analysis():
         df = df.Define("pfcand3_dEdx_wires_value",  "pfcand_dEdx_wires_value[j3]")
         df = df.Define("pfcand3_dEdx_wires_type",   "pfcand_dEdx_wires_type[j3]")
         df = df.Define("pfcand3_dEdx_wires_error",   "pfcand_dEdx_wires_error[j3]")
+
+        df = df.Define("pfcand1_dEdx_wires_value",  "pfcand_dEdx_wires_value[j1]")
+        df = df.Define("pfcand1_dEdx_wires_type",   "pfcand_dEdx_wires_type[j1]")
+        df = df.Define("pfcand1_dEdx_wires_error",   "pfcand_dEdx_wires_error[j1]")
+                
         
 
         
         if not self.ana_args.doData:
             df = df.Define("pfcand3_mc_pdg", "pfcand_mc_pdg[j3]")
+            df = df.Define("pfcand1_mc_pdg", "pfcand_mc_pdg[j1]")
             """
             df = df.Define("jet_truth_decay_mode",
                 "AlephSelection::get_jet_truth_decay_mode(pfcand_mc_index, MCParticles, "
@@ -288,32 +298,49 @@ class Analysis():
         
 
     def output(self):
-        return [
+        branchList = [
             "event_number",
             "run_number",
- 
+
             "jet_nCharged",
             "jet_max_absd0",
             "jet_max_absz0",
             "jet_min_TPChits_charged",
             "tau_visible_mass",
             "tau_charged_mass",
- 
+
             "pfcand_isMu", "pfcand_isEl", "pfcand_isChargedHad", "pfcand_isGamma", "pfcand_isNeutralHad",
             "pfcand_e", "pfcand_p", "pfcand_px", "pfcand_py", "pfcand_pz", "pfcand_charge",
             "pfcand_d0", "pfcand_z0",
             "pfcand_nTrackHits_VDET", "pfcand_nTrackHits_ITC", "pfcand_nTrackHits_TPC",
             "pfcand_trackChi2", "pfcand_trackNdof", "pfcand_trackChi2Norm",
- 
+
             "pfcand_dEdx_pads_type", "pfcand_dEdx_pads_value", "pfcand_dEdx_pads_error",
             "pfcand_PID_pval_pads_ele", "pfcand_PID_pval_pads_mu", "pfcand_PID_pval_pads_pi",
             "pfcand_PID_pval_pads_kaon", "pfcand_PID_pval_pads_proton",
- 
+
             "pfcand_dEdx_wires_type", "pfcand_dEdx_wires_value", "pfcand_dEdx_wires_error",
             "pfcand_PID_pval_wires_ele", "pfcand_PID_pval_wires_mu", "pfcand_PID_pval_wires_pi",
             "pfcand_PID_pval_wires_kaon", "pfcand_PID_pval_wires_proton",
- 
-            "pfcand_mc_pdg", "pfcand3_dEdx_wires_type", "pfcand3_dEdx_wires_value", "pfcand3_dEdx_wires_error", "pfcand3_p", "pfcand3_charge", "tau3_visible_mass", "pfcand3_mc_pdg", "pfcand3_isMu",
-            "pfcand3_isEl", "pfcand3_isGamma", "pfcand3_isChargedHad", "pfcand3_isNeutralHad", "jet3_same_vertex", "truth_tau3pi_mass", "tau3_charged_mass"
+
+            "pfcand3_dEdx_wires_type", "pfcand3_dEdx_wires_value", "pfcand3_dEdx_wires_error",
+            "pfcand3_p", "pfcand3_charge", "tau3_visible_mass", "tau3_charged_mass",
+            "pfcand3_isMu", "pfcand3_isEl", "pfcand3_isGamma", "pfcand3_isChargedHad", "pfcand3_isNeutralHad",
+            "pfcand1_isChargedHad", "pfcand1_dEdx_wires_value", "pfcand1_dEdx_wires_type",
+            "pfcand1_dEdx_wires_error", "pfcand1_p",
         ]
- 
+
+        if not self.ana_args.doData:
+            branchList += [
+                "MC_pdg", "MC_status",
+                "MC_momentum_x", "MC_momentum_y", "MC_momentum_z",
+
+                "pfcand_mc_pdg", "pfcand_mc_index", "pfcand_mc_momentum",
+                "pfcand3_mc_pdg", "pfcand1_mc_pdg",
+
+                "jet3_mc_index",
+                "MC_vertex_x", "MC_vertex_y", "MC_vertex_z",
+                "jet3_same_vertex", "truth_tau3pi_mass",
+            ]
+
+        return branchList

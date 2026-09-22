@@ -1,6 +1,5 @@
 import ROOT
 ROOT.gROOT.SetBatch(True)
-import awkward as ak
 import os
 import ast
 import math
@@ -15,7 +14,7 @@ PARTICLE_NAME = "pion"                   # used in plot titles / output names
 MASS_GEV = 0.13957                      # charged-particle mass, GeV (K+/-: 0.493677, pi: 0.13957, p: 0.93827)
 OUTPUT_DIR = "bethe_bloch_fit"
 
-NTUPLE_PATH = "/eos/user/s/sjamoldi/stage1_Ztautau/E/MC.root"
+NTUPLE_PATH = "/eos/user/s/sjamoldi/stage1_Ztautau/E_1p3p/MC.root"
 TREE_NAME = "events"
 MOMENTUM_BRANCH = "pfcand3_p"  # the x_axis branch used when the dE/dx bins were made
 
@@ -58,46 +57,30 @@ def parse_fit_parameters(filepath):
 
 def compute_bin_mean_momentum(ntuple_path, tree_name, branch, p_lows, bin_width_fn):
     """
-    Returns {p_low: mean momentum of jet3 constituents with p in [p_low, p_high),
-    restricted to same-vertex-matched, truth-pion candidates}, using the same
-    bin_width_for()-derived edges as the dE/dx fit.
+    Returns {p_low: mean momentum of constituents with p in [p_low, p_high)},
+    using the same bin_width_for()-derived edges as the dE/dx fit.
+    Falls back to the bin centre if a bin happens to contain zero entries.
     """
     with uproot.open(f"{ntuple_path}:{tree_name}") as tree:
-        arrays = tree.arrays(
-            [branch, "jet3_same_vertex", "pfcand3_mc_pdg"],
-            library="ak"
-        )
+        momentum = tree[branch].array(library="np")  # one flat array per event
 
-    momentum = arrays[branch]                 # jagged: per-event array of constituent p
-    same_vertex = arrays["jet3_same_vertex"]   # flat: one bool/int per event
-    mc_pdg = arrays["pfcand3_mc_pdg"]          # jagged: per-event array of constituent pdg
-
-    # broadcast the per-event scalar up to match the jagged constituent structure
-    same_vertex_bc, _ = ak.broadcast_arrays(same_vertex, momentum)
+    momentum_flat = np.concatenate(momentum) if len(momentum) else np.array([])
 
     bin_means = {}
     for p_low in p_lows:
         p_high = p_low + bin_width_fn(p_low)
-        mask = (
-            (momentum >= p_low) &
-            (momentum < p_high) &
-            (same_vertex_bc == 1) &
-            (abs(mc_pdg) == 211)
-        )
-        selected = momentum[mask]
-        flat = ak.flatten(selected)
-        if len(flat) > 0:
-            bin_means[p_low] = float(ak.mean(flat))
+        mask = (momentum_flat >= p_low) & (momentum_flat < p_high)
+        if mask.sum() > 0:
+            bin_means[p_low] = float(momentum_flat[mask].mean())
         else:
             print(f"Warning: no constituents in bin [{p_low}, {p_high}); "
                   f"falling back to bin centre.")
             bin_means[p_low] = p_low + bin_width_fn(p_low) / 2.0
     return bin_means
 
-means = parse_fit_parameters(FIT_PARAMS_PATH)
-#p_lows = sorted(means.keys())
-p_lows = [p for p in sorted(means.keys())] 
 
+means = parse_fit_parameters(FIT_PARAMS_PATH)
+p_lows = [p for p in sorted(means.keys())] 
 # Momentum at bin mean (from the ntuple, not the geometric bin centre),
 # mean dE/dx and its fit uncertainty
 bin_mean_p = compute_bin_mean_momentum(NTUPLE_PATH, TREE_NAME, MOMENTUM_BRANCH,
@@ -114,8 +97,8 @@ for idx, (p, m, e) in enumerate(zip(p_vals, mean_vals, mean_errs)):
 
 graph.SetTitle(f"{PARTICLE_NAME} mean dE/dx vs momentum;p [GeV];#LT dE/dx #GT")
 graph.SetMarkerStyle(20)
-graph.SetMarkerColor(ROOT.TColor.GetColor(109, 92, 160))
-graph.SetLineColor(ROOT.TColor.GetColor(109, 92, 160))
+graph.SetMarkerColor(ROOT.kBlack)
+graph.SetLineColor(ROOT.kBlack)
 
 
 # --------------------------------------------------------------------------
@@ -126,13 +109,33 @@ graph.SetLineColor(ROOT.TColor.GetColor(109, 92, 160))
 # beta and betagamma are computed from momentum p and the fixed particle
 # mass (MASS_GEV), not fitted — only P1..P5 float.
 # --------------------------------------------------------------------------
+"""
+def aleph_bethe_bloch(x, par):
+    p = x[0]
+    m = MASS_GEV
+    beta = p / math.sqrt(p * p + m * m)
+    betagamma = p / m
+    P2, P3, P4, P5 = par[0], par[1], par[2], par[3]
+    return (P2 + P3 * math.log(p) + P4*(p)**(-P5))
+
+
 def aleph_bethe_bloch(x, par):
     p = x[0]
     m = MASS_GEV
     beta = p / math.sqrt(p * p + m * m)
     betagamma = p / m
     P1, P2, P3, P4, P5 = par[0], par[1], par[2], par[3], par[4]
-    return (P1 / beta ** P4) * (P2 - beta ** P4 - math.log(P3 + (1.0 / betagamma) ** P5))
+    return (P1) * (P2 + P3 * math.log(p) + P4*(p)**(-P5))
+"""
+
+def aleph_bethe_bloch(x, par):
+    p = x[0]
+    m = MASS_GEV
+    beta = p / math.sqrt(p * p + m * m)
+    betagamma = p / m
+    P2, P3, P4, P5, = par[0], par[1], par[2], par[3]
+    return  (1/ beta ** P4)*(P2 - beta ** P4 - math.log( P3 +(1.0 / betagamma) ** P5))
+
 
 
 # Pad the fit/plot range using each edge bin's own width, then clamp the
@@ -142,22 +145,32 @@ p_min = min(p_vals) - bin_width_for(p_lows[0])
 p_max = max(p_vals) + bin_width_for(p_lows[-1])
 p_min = max(p_min, 0.01)
 
-f_bb = ROOT.TF1("aleph_bb", aleph_bethe_bloch, p_min, p_max, 5)
+f_bb = ROOT.TF1("aleph_bb", aleph_bethe_bloch, p_min, p_max, 4)
 
 # Reasonable generic starting values/bounds — adjust if the fit doesn't
 # converge, these are not species-specific tuned values.
-f_bb.SetParameters(1.0, 10.0, 1.0, 2.0, 2.0)
-f_bb.SetParLimits(0, 1e-3, 10)
-f_bb.SetParLimits(1, 1e-3, 10)
-f_bb.SetParLimits(2, 1e-6, 10)
-f_bb.SetParLimits(3, 0.1, 25.0)
-f_bb.SetParLimits(4, 0.1, 10.0)
+
+f_bb.SetParameters(1.0, 1.0, 1.0, 1.0)
+#f_bb.SetParLimits(0, -10, 10)
+f_bb.SetParLimits(4, -10, 10)
+f_bb.SetParLimits(0, 0, 10)
+f_bb.SetParLimits(1, 0, 50.0)
+f_bb.SetParLimits(2, 0, 10.0)
 f_bb.SetParNames("P1", "P2", "P3", "P4", "P5")
+"""
+f_bb.SetParameters(1.0, 1.0, 1.0, 1.0)
+f_bb.SetParLimits(0, 1e-3, 3)
+f_bb.SetParLimits(1, 1e-3, 3)
+f_bb.SetParLimits(2, 1e-6, 3)
+f_bb.SetParLimits(3, 0.1, 3.0)
+f_bb.SetParNames("P1", "P2", "P3", "P5")
 f_bb.SetLineColor(ROOT.TColor.GetColor(200, 60, 60))
+"""
 f_bb.SetLineWidth(3)
+pink_flora   = ROOT.TColor.GetColor(211, 41, 104)
+f_bb.SetLineColor(pink_flora)
 
 fit_result = graph.Fit(f_bb, "S R")  # S: save result, R: use function's own range
-
 print(f"\nFit status: {int(fit_result.Status())}, covariance quality: {fit_result.CovMatrixStatus()}")
 print("Fitted parameters:")
 for i, name in enumerate(["P1", "P2", "P3", "P4", "P5"]):
@@ -225,13 +238,39 @@ resid_graph.GetYaxis().SetLabelSize(0.07)
 resid_graph.GetXaxis().SetTitleOffset(1.2)
 resid_graph.Draw("AP")
 
-zero_line = ROOT.TLine(0.0, 0, 26, 0)
-zero_line.SetLineColor(ROOT.TColor.GetColor(80, 173, 73))
+zero_line = ROOT.TLine(0.0, 0, 32.5, 0)
+zero_line.SetLineColor(ROOT.kBlack)
 zero_line.SetLineWidth(2)
 zero_line.Draw("same")
 
-out_path = os.path.join(OUTPUT_DIR, f"{PARTICLE_NAME.lower()}_bethe_bloch_fit1.png")
+out_path = os.path.join(OUTPUT_DIR, "try4params_salma.pdf")
 canvas.SaveAs(out_path)
 canvas.Close()
 
 print(f"\nPlot saved to: {out_path}")
+# --------------------------------------------------------------------------
+# Covariance matrix of the fitted parameters (P1..P5)
+# --------------------------------------------------------------------------
+n_par = f_bb.GetNpar()
+cov_matrix = fit_result.GetCovarianceMatrix()  # TMatrixDSym
+
+param_names = ["P1", "P2", "P3", "P4", "P5"]
+
+print("\nCovariance matrix:")
+header = "        " + "".join(f"{name:>12}" for name in param_names)
+print(header)
+for i in range(n_par):
+    row = f"{param_names[i]:>8}" + "".join(f"{cov_matrix[i][j]:12.5e}" for j in range(n_par))
+    print(row)
+
+# Correlation matrix (often easier to read: values in [-1, 1])
+print("\nCorrelation matrix:")
+print(header)
+for i in range(n_par):
+    row_vals = []
+    for j in range(n_par):
+        denom = math.sqrt(cov_matrix[i][i] * cov_matrix[j][j])
+        corr = cov_matrix[i][j] / denom if denom > 0 else 0.0
+        row_vals.append(corr)
+    row = f"{param_names[i]:>8}" + "".join(f"{v:12.4f}" for v in row_vals)
+    print(row)
