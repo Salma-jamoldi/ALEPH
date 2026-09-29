@@ -38,7 +38,7 @@ def main():
         h_mc.Scale(h_data.Integral() / h_mc.Integral())
 
     canvas = ROOT.TCanvas("c", "c", 800, 600)
-    h_mc.SetTitle(";m(#pi#pi#pi) [MeV/c^{2}];Candidates")
+    h_mc.SetTitle(";m(#pi#pi#pi) [GeV/c^{2}];Candidates")
     h_mc.Draw("HIST")
     h_data.SetStats(0)
     h_data.Draw("E1 SAME")
