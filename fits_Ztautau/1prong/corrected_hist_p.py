@@ -8,18 +8,32 @@ ROOT.gROOT.SetBatch(True)
 
 
 MASS_GEV = 0.13957
-OUTPUT_DIR = "dedx_dist_data_vs_mc_corrected_p"
+OUTPUT_DIR = "dedx_dist_data_vs_mc_corrected_p_pfcand1_and_3"
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 # --------------------------------------------------------------------------
 # CONFIG -- adjust to match the actual ntuples
 # --------------------------------------------------------------------------
-DATA_PATH = "/eos/user/s/sjamoldi/stage1_Ztautau/data2/1994.root"
-MC_PATH   = "/eos/user/s/sjamoldi/stage1_Ztautau/E/MC.root"
+DATA_PATH = "/eos/user/s/sjamoldi/stage1_Ztautau/data2_try/1994.root"
+MC_PATH   = "/eos/user/s/sjamoldi/stage1_Ztautau/E_1p3p/MC.root"
 TREE_NAME = "events"
 
-P_BRANCH    = "pfcand3_p"
-DEDX_BRANCH = "pfcand3_dEdx_wires_value"
+# Candidates pooled into the same distributions. Each one needs the branches
+# <prefix>_p and <prefix>_dEdx_wires_value.
+PFCAND_PREFIXES = ["pfcand1", "pfcand3"]
+
+def p_branch(pf):
+    return f"{pf}_p"
+
+def dedx_branch(pf):
+    return f"{pf}_dEdx_wires_value"
+
+def ischad_branch(pf):
+    return f"{pf}_isChargedHad"
+
+# Keep only candidates labelled as charged hadrons (isChargedHad == 1).
+# 0 = another type (e, mu, V0 track), -1 = no linked particle: both dropped.
+REQUIRE_CHARGED_HAD = True
 
 # Same variable-width binning as the Gaussian-core fit script: fine 0.5 GeV
 # bins from 1-2 GeV, then coarse 1 GeV bins from 2-24 GeV.
@@ -70,18 +84,19 @@ d2, d3, d4, d5 = [float(v) for v in data_params]
 m2, m3, m4, m5 = [float(v) for v in mc_params]
 
 # --------------------------------------------------------------------------
-# Load data / MC; build the corrected dE/dx column candidate-by-candidate
+# Load data / MC; build the corrected dE/dx column for each candidate prefix
 # --------------------------------------------------------------------------
 df_data = ROOT.RDataFrame(TREE_NAME, DATA_PATH)
 df_mc   = ROOT.RDataFrame(TREE_NAME, MC_PATH)
 
-df_mc = df_mc.Define(
-    "bb_weight",
-    f"bb_correction_weight_vec({P_BRANCH}, {d2},{d3},{d4},{d5}, {m2},{m3},{m4},{m5})"
-).Define(
-    "dEdx_corrected",
-    f"{DEDX_BRANCH} * bb_weight"   # elementwise RVec*RVec, one factor per candidate
-)
+for pf in PFCAND_PREFIXES:
+    df_mc = df_mc.Define(
+        f"bb_weight_{pf}",
+        f"bb_correction_weight_vec({p_branch(pf)}, {d2},{d3},{d4},{d5}, {m2},{m3},{m4},{m5})"
+    ).Define(
+        f"dEdx_corrected_{pf}",
+        f"{dedx_branch(pf)} * bb_weight_{pf}"   # elementwise RVec*RVec, one factor per candidate
+    )
 
 
 def flatten_branch(df_bin, colname):
@@ -93,6 +108,23 @@ def flatten_branch(df_bin, colname):
         return np.array([], dtype=np.float64)
     flat = np.concatenate([np.asarray(v, dtype=np.float64) for v in arr])
     return flat[flat > 0]
+
+
+def collect(df, i, p_low, p_high, kind):
+    """Pool the per-candidate values of every prefix in PFCAND_PREFIXES for
+    momentum bin i. kind = 'raw' uses the raw dE/dx, 'corr' the corrected one."""
+    pieces = []
+    for pf in PFCAND_PREFIXES:
+        src = dedx_branch(pf) if kind == "raw" else f"dEdx_corrected_{pf}"
+        col = f"dedx_{kind}_{pf}_bin_{i}"
+        sel = f"{p_branch(pf)} >= {p_low} && {p_branch(pf)} < {p_high}"
+        if REQUIRE_CHARGED_HAD:
+            sel += f" && {ischad_branch(pf)} == 1"
+        d = df.Define(col, f"{src}[{sel}]")
+        pieces.append(flatten_branch(d, col))
+    if not pieces:
+        return np.array([], dtype=np.float64)
+    return np.concatenate(pieces)
 
 
 def make_hist(name, values, lo, hi, nbins, color):
@@ -107,6 +139,8 @@ def make_hist(name, values, lo, hi, nbins, color):
     return h
 
 
+pf_label = " + ".join(PFCAND_PREFIXES)
+
 # --------------------------------------------------------------------------
 # Loop over momentum bins: build the three histograms + ratio, one canvas each
 # --------------------------------------------------------------------------
@@ -115,19 +149,9 @@ for i in range(len(p_edges) - 1):
     bin_str = f"{p_low:.1f}_{p_high:.1f}"
     print(f"--> momentum bin [{p_low:.1f}, {p_high:.1f})")
 
-    df_data_bin = df_data.Define(
-        f"dedx_bin_{i}", f"{DEDX_BRANCH}[{P_BRANCH} >= {p_low} && {P_BRANCH} < {p_high}]"
-    )
-    df_mc_bin = df_mc.Define(
-        f"dedx_bin_{i}", f"{DEDX_BRANCH}[{P_BRANCH} >= {p_low} && {P_BRANCH} < {p_high}]"
-    )
-    df_mc_corr_bin = df_mc.Define(
-        f"dedx_corr_bin_{i}", f"dEdx_corrected[{P_BRANCH} >= {p_low} && {P_BRANCH} < {p_high}]"
-    )
-
-    vals_data    = flatten_branch(df_data_bin, f"dedx_bin_{i}")
-    vals_mc_raw  = flatten_branch(df_mc_bin, f"dedx_bin_{i}")
-    vals_mc_corr = flatten_branch(df_mc_corr_bin, f"dedx_corr_bin_{i}")
+    vals_data    = collect(df_data, i, p_low, p_high, "raw")
+    vals_mc_raw  = collect(df_mc,   i, p_low, p_high, "raw")
+    vals_mc_corr = collect(df_mc,   i, p_low, p_high, "corr")
 
     if len(vals_data) == 0 or len(vals_mc_corr) == 0:
         print(f"    skipping bin {bin_str}: empty data or corrected-MC selection")
@@ -168,13 +192,12 @@ for i in range(len(p_edges) - 1):
     pad1.cd()
     h_max = max(h_data.GetMaximum(), h_mc_raw.GetMaximum(), h_mc_corr.GetMaximum())
     h_data.SetMaximum(1.3 * h_max)
-    h_data.SetTitle(f" ;;Normalized entries   [p = {p_low:.1f}-{p_high:.1f} GeV]")
+    h_data.SetTitle(f" ;;Normalized entries   [p = {p_low:.1f}-{p_high:.1f} GeV, {pf_label}]")
     h_data.GetXaxis().SetLabelSize(0)
     h_data.SetMarkerStyle(20)
     h_data.Draw("PE")
     h_mc_raw.Draw("HIST SAME")
     h_mc_corr.Draw("HIST SAME")
-    #h_data.Draw("PE SAME")
     h_data.SetStats(0)
     h_mc_corr.SetStats(0)
     h_mc_raw.SetStats(0)
