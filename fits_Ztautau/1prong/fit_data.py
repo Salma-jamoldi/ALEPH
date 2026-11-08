@@ -5,7 +5,7 @@ import ROOT
 ROOT.EnableImplicitMT()
 ROOT.gROOT.SetBatch(True)
 
-output_dir = "Data/gaussian_core_unbinned"
+output_dir = "new/new_data"
 os.makedirs(output_dir, exist_ok=True)
 
 ROOT.gInterpreter.Declare("""
@@ -20,7 +20,8 @@ ROOT::VecOps::RVec<float> flatten(const ROOT::VecOps::RVec<ROOT::VecOps::RVec<fl
 }
 """)
 
-file_paths = "/eos/user/s/sjamoldi/stage1_Ztautau/data2_try/1994.root"
+#file_paths = "/eos/user/s/sjamoldi/stage1_Ztautau/data2_try/1994.root"
+file_paths = "/eos/user/s/sjamoldi/new/data.root"
 tree_name = "events"
 y_axis = "pfcand3_dEdx_wires_value"
 x_axis = "pfcand3_p"
@@ -28,7 +29,7 @@ df = ROOT.RDataFrame(tree_name, file_paths)
 
 df = df.Define("momentum", "pfcand3_p")
 df = df.Define("dedx", "pfcand3_dEdx_wires_value")
-
+df = df.Define("ischargedhad", "pfcand3_isChargedHad")
 
 df = df.Define("momentum1", "pfcand1_p")
 df = df.Define("dedx1", "pfcand1_dEdx_wires_value")
@@ -39,6 +40,7 @@ p_range_fine = np.arange(1.0, 2.0, 0.5)
 p_range_coarse = np.arange(2.0, 30.0 + 1.0 / 2.0, 1.0)
 p_range = np.round(np.concatenate([p_range_fine, p_range_coarse]), 2)
 
+"""
 mean1_guesses = {
     1.0: 1.0727, 1.5: 1.1305, 2.0: 1.1927, 3.0: 1.2496, 4.0: 1.2875,
     5.0: 1.3184, 6.0: 1.3434, 7.0: 1.3629, 8.0: 1.3888, 9.0: 1.3957,
@@ -47,7 +49,15 @@ mean1_guesses = {
     20.0: 1.4885, 21.0: 1.4941, 22.0: 1.5074, 23.0: 1.5136, 24.0: 1.5132,
     25.0: 1.4946, 26.0: 1.5398, 27.0: 1.5063, 28.0: 1.5384, 29.0: 1.5381,
 }
-
+"""
+mean1_guesses = {
+    1.0: 1.0704, 1.5: 1.1310, 2.0: 1.1833, 3.0: 1.2474, 4.0: 1.2870,
+    5.0: 1.3238, 6.0: 1.3498, 7.0: 1.3708, 8.0: 1.3888, 9.0: 1.4155,
+    10.0: 1.4155, 11.0: 1.4325, 12.0: 1.4432, 13.0: 1.4427, 14.0: 1.4511,
+    15.0: 1.44570, 16.0: 1.4765, 17.0: 1.4584, 18.0: 1.4954, 19.0: 1.4835,
+    20.0: 1.4922, 21.0: 1.4907, 22.0: 1.5002, 23.0: 1.5235, 24.0: 1.5201,
+    25.0: 1.5264, 26.0: 1.5204, 27.0: 1.5381, 28.0: 1.5299, 29.0: 1.5316,
+}
 
 def get_mean1_init(p_low):
     try:
@@ -93,11 +103,11 @@ for i in range(len(p_range) - 1):
     if p_low >= 2.0:
         expr = (
             f"Concatenate("
-            f"dedx[momentum >= {p_low} && momentum < {p_high}], "
+            f"dedx[momentum >= {p_low} && momentum < {p_high} && ischargedhad==1], "
             f"dedx1[momentum1 >= {p_low} && momentum1 < {p_high} && ischargedhad1==1])"
             )
     else:
-        expr = f"dedx[momentum >= {p_low} && momentum < {p_high}]"
+        expr = f"dedx[momentum >= {p_low} && momentum < {p_high} && ischargedhad==1]"
 
     df_bin = df.Define(f"dedx_correct_{i}", expr)
     
