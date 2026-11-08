@@ -9,3 +9,5 @@
     bethe_data_MC.py
 5th: Correct the MC histograms using said ratio
     corrected_hist.py
+
+in the file new, we see everything done in an analogous proceedure but using the new ntuples from the different conversor 
