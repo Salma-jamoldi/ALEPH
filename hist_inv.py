@@ -10,6 +10,11 @@ ROOT.gROOT.SetBatch(True)
 DATA_PATH = "/eos/user/s/sjamoldi/stage1_Ztautau/data2/1994.root"
 MC_PATH = "/eos/user/s/sjamoldi/stage1_Ztautau/E/MC.root"
 TREE_NAME = "events"
+"""
+DATA_PATH = "/eos/user/s/sjamoldi/k_short/data/data.root"
+MC_PATH = "/eos/user/s/sjamoldi/k_short/mc/combined.root"
+TREE_NAME = "events"
+"""
 BRANCH = "tau_charged_mass"
 
 NBINS, MASS_LO, MASS_HI = 100, 0.2, 2.2  # GeV, adjust range as needed
