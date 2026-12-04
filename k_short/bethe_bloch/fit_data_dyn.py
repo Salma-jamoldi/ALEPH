@@ -1,0 +1,266 @@
+import os
+import numpy as np
+import ROOT
+
+ROOT.EnableImplicitMT()
+ROOT.gROOT.SetBatch(True)
+
+output_dir = "data_mean_fixed"
+os.makedirs(output_dir, exist_ok=True)
+
+file_paths = "/eos/user/s/sjamoldi/k_short/data/data.root"
+tree_name = "events"
+df = ROOT.RDataFrame(tree_name, file_paths)
+
+df = df.Define("radius", "sqrt(ks_vx*ks_vx + ks_vy*ks_vy)")
+df = df.Define("radius_sel1", "radius < 30 && ks_vz<100")
+df = df.Define("qt_sel", "ks_qt>0.11")
+df = df.Define("radius_sel", "radius_sel1 && qt_sel")
+
+# apply the same mask to everything you use
+df = df.Define("momentum", "ks_trk1_p[radius_sel]")
+df = df.Define("dedx",     "ks_trk1_dEdx_wires_value[radius_sel]")
+
+df = df.Define("momentum1", "ks_trk2_p[radius_sel]")
+df = df.Define("dedx1",     "ks_trk2_dEdx_wires_value[radius_sel]")
+
+# --------------------------------------------------------------------------
+# Configuration
+# --------------------------------------------------------------------------
+FIT_MODEL = "gauss"        # "gauss" (mean, width) or "bifurgauss" (mode, sigmaL, sigmaR)
+
+# Fixed binning: STEP_LOW-GeV bins from P_START to P_SWITCH,
+# then STEP_HIGH-GeV bins from P_SWITCH to P_END.
+P_START = 0.5
+P_SWITCH = 5.0
+P_END = 20.0
+STEP_LOW = 0.5
+STEP_HIGH = 1.0
+
+# If set to an existing bin_edges.txt, the edges are read from it instead of
+# being built here (use this to run data with exactly the same bins as the MC).
+EDGES_FILE = None
+
+# Fit window = [window centre - WINDOW_BELOW, window centre + WINDOW_ABOVE],
+# centred on the mode of the dE/dx distribution in the bin.
+WINDOW_BELOW = 0.15
+WINDOW_ABOVE = 0.15
+MIN_ENTRIES = 30           # skip bins with fewer entries in the window
+
+
+# --------------------------------------------------------------------------
+# Helpers
+# --------------------------------------------------------------------------
+def flatten_values(df_bin, colname):
+    """Flatten the per-event RVec<float> column into a flat array of
+    per-candidate values. Values <= 0 are unphysical and dropped."""
+    arr = df_bin.AsNumpy([colname])[colname]
+    if len(arr) == 0:
+        return np.array([], dtype=np.float64)
+    flat = np.concatenate([np.asarray(v, dtype=np.float64) for v in arr])
+    return flat[flat > 0]
+
+
+def build_dataset(name, flat_vals, dedx_var):
+    ds = ROOT.RooDataSet(name, "data", ROOT.RooArgSet(dedx_var))
+    for v in flat_vals:
+        dedx_var.setVal(float(v))
+        ds.add(ROOT.RooArgSet(dedx_var))
+    return ds
+
+
+def estimate_mode(vals, n_grid=400):
+    """Mode of a 1D sample: peak of a Gaussian-smoothed histogram.
+    The bandwidth follows Silverman's rule, so it scales with the sample size."""
+    vals = np.asarray(vals, dtype=np.float64)
+    n = len(vals)
+    lo, hi = np.percentile(vals, [1, 99])          # ignore the far tails
+    if not hi > lo:
+        return float(np.median(vals))
+    q25, q75 = np.percentile(vals, [25, 75])
+    spread = min(np.std(vals), (q75 - q25) / 1.34)
+    h = 0.9 * spread * n ** (-0.2)                 # Silverman bandwidth
+    counts, edges = np.histogram(vals, bins=n_grid, range=(lo, hi))
+    bin_w = (hi - lo) / n_grid
+    s = max(h / bin_w, 1.0)                        # bandwidth in units of bins
+    k = np.arange(-int(4 * s), int(4 * s) + 1)
+    kernel = np.exp(-0.5 * (k / s) ** 2)
+    smooth = np.convolve(counts, kernel / kernel.sum(), mode="same")
+    i = int(np.argmax(smooth))
+    return float(0.5 * (edges[i] + edges[i + 1]))
+
+
+def fixed_edges():
+    """STEP_LOW bins below P_SWITCH, STEP_HIGH bins from P_SWITCH to P_END."""
+    low = np.arange(P_START, P_SWITCH, STEP_LOW)
+    high = np.arange(P_SWITCH, P_END + STEP_HIGH / 2.0, STEP_HIGH)
+    return np.unique(np.round(np.concatenate([low, high]), 6))
+
+
+def read_edges(path):
+    arr = np.loadtxt(path, usecols=(0, 1), ndmin=2)
+    return np.unique(np.concatenate([arr[:, 0], arr[:, 1]]))
+
+
+if EDGES_FILE and os.path.exists(EDGES_FILE):
+    p_range = read_edges(EDGES_FILE)
+    print(f"Read {len(p_range) - 1} bins from {EDGES_FILE}")
+else:
+    p_range = fixed_edges()
+    print(f"Built {len(p_range) - 1} fixed bins")
+print("edges:", np.round(p_range, 4))
+
+purple_tecna = ROOT.TColor.GetColor(109, 92, 160)
+green_layla = ROOT.TColor.GetColor(80, 173, 73)
+
+results_dict = {}    # p_low -> list of 'value pm error' strings
+edges_rows = []      # (p_low, p_high, n_candidates, n_in_window)
+
+# --------------------------------------------------------------------------
+# Fit loop
+# --------------------------------------------------------------------------
+for i in range(len(p_range) - 1):
+    p_low = float(p_range[i])
+    p_high = float(p_range[i + 1])
+    bin_str = f"{p_low:.4f}_{p_high:.4f}"
+    print(f"--> Processing momentum bin: [{p_low:.4f}, {p_high:.4f})")
+
+    lo, hi = repr(p_low), repr(p_high)
+    expr = (
+        f"Concatenate("
+        f"dedx[momentum >= {lo} && momentum < {hi}], "
+        f"dedx1[momentum1 >= {lo} && momentum1 < {hi}])"
+    )
+    colname = f"dedx_correct_{i}"
+    df_bin = df.Define(colname, expr)
+
+    flat_all = flatten_values(df_bin, colname)
+    if len(flat_all) < MIN_ENTRIES:
+        print(f"    skipping: only {len(flat_all)} candidates in the bin")
+        continue
+
+    window_centre = estimate_mode(flat_all)
+    fit_range_low = window_centre - WINDOW_BELOW
+    fit_range_high = window_centre + WINDOW_ABOVE
+
+    flat_vals = flat_all[(flat_all >= fit_range_low) & (flat_all < fit_range_high)]
+    n_entries = len(flat_vals)
+    print(f"    candidates = {len(flat_all)}, window centre = {window_centre:.4f}, "
+          f"entries in window: {n_entries}")
+    if n_entries < MIN_ENTRIES:
+        print("    skipping: too few entries in the fit window")
+        continue
+
+    N_bins = 25  # display binning only
+
+    dedx_var = ROOT.RooRealVar(colname, "dedx_correct", fit_range_low, fit_range_high)
+    dedx_var.setBins(N_bins)
+    data = build_dataset(f"data_{i}", flat_vals, dedx_var)
+
+    # start the peak position at the maximum of the histogrammed values
+    counts, edges = np.histogram(flat_vals, bins=N_bins)
+    k = int(np.argmax(counts))
+    peak_init = 0.5 * (edges[k] + edges[k + 1])
+
+    mean1 = ROOT.RooRealVar(f"mean1_{i}", "mean1", peak_init, fit_range_low, fit_range_high)
+    n_sig1 = ROOT.RooRealVar(f"n_sig1_{i}", "n_sig1", max(n_entries, 10), 10, 5000000)
+
+    if FIT_MODEL == "bifurgauss":
+        sigmaL = ROOT.RooRealVar(f"sigmaL_{i}", "sigmaL", 0.05, 0.005, 0.3)
+        sigmaR = ROOT.RooRealVar(f"sigmaR_{i}", "sigmaR", 0.07, 0.005, 0.3)
+        pdf = ROOT.RooBifurGauss(f"pdf_{i}", "bifurcated gauss", dedx_var, mean1, sigmaL, sigmaR)
+        saved = [mean1, sigmaL, sigmaR, n_sig1]
+        fit_label = "Bifurcated Gaussian"
+    else:
+        width1 = ROOT.RooRealVar(f"width1_{i}", "width1", 0.06, 0.01, 0.15)
+        pdf = ROOT.RooGaussian(f"pdf_{i}", "gauss", dedx_var, mean1, width1)
+        saved = [mean1, width1, n_sig1]
+        fit_label = "Gaussian Core"
+
+    model = ROOT.RooExtendPdf(f"model_{i}", f"{fit_label} Model", pdf, n_sig1)
+
+    result = model.fitTo(
+        data,
+        ROOT.RooFit.Extended(True),
+        ROOT.RooFit.Offset(True),
+        ROOT.RooFit.Save(True),
+    )
+    print(f"    fit status = {result.status()}, covQual = {result.covQual()}")
+
+    results_dict[p_low] = [f"{p.getVal():.4f} pm {p.getError():.4f}" for p in saved]
+    edges_rows.append((p_low, p_high, len(flat_all), n_entries))
+
+    # Plotting canvas and pulls
+    canvas = ROOT.TCanvas(f"canvas_{i}", " ", 900, 800)
+    pad1 = ROOT.TPad(f"pad1_{i}", "pad1", 0, 0.3, 1, 1.0)
+    pad2 = ROOT.TPad(f"pad2_{i}", "pad2", 0, 0.0, 1, 0.3)
+    pad1.SetBottomMargin(0.02)
+    pad1.SetLeftMargin(0.12)
+    pad2.SetTopMargin(0.02)
+    pad2.SetBottomMargin(0.35)
+    pad2.SetLeftMargin(0.12)
+    pad1.Draw()
+    pad2.Draw()
+
+    pad1.cd()
+    frame = dedx_var.frame(ROOT.RooFit.Title(
+        f"Momentum bin: {p_low:.3f} - {p_high:.3f} GeV ({fit_label}, unbinned)"))
+    data.plotOn(frame, ROOT.RooFit.Name("data"))
+    model.plotOn(frame, ROOT.RooFit.Name("Total fit"),
+                 ROOT.RooFit.LineColor(purple_tecna), ROOT.RooFit.LineWidth(4))
+
+    n_free = result.floatParsFinal().getSize()
+    chi2_ndf = frame.chiSquare("Total fit", "data", n_free)
+    print(f"    chi2/ndf (display binning) = {chi2_ndf:.2f}")
+
+    frame.GetXaxis().SetLabelSize(0)
+    frame.GetYaxis().SetTitle("Entries")
+    frame.Draw()
+
+    leg = ROOT.TLegend(0.56, 0.66, 0.88, 0.84)
+    leg.SetBorderSize(0)
+    leg.SetFillStyle(0)
+    leg.SetTextSize(0.035)
+    leg.AddEntry(frame.findObject("data"), "Data (Core)")
+    leg.AddEntry(frame.findObject("Total fit"), f"{fit_label} Fit", "L")
+    leg.AddEntry(0, f"#chi^{{2}}/ndf = {chi2_ndf:.2f}", "")
+    leg.Draw()
+
+    pad2.cd()
+    pull_frame = dedx_var.frame(ROOT.RooFit.Title(" "))
+    pull_hist = frame.pullHist("data", "Total fit")
+    pull_frame.addPlotable(pull_hist, "P")
+    pull_frame.GetYaxis().SetRangeUser(-5, 5)
+    pull_frame.GetYaxis().SetTitle("Pull")
+    pull_frame.GetYaxis().SetNdivisions(5)
+    pull_frame.GetXaxis().SetTitle("dE/dx (wires)")
+    pull_frame.GetYaxis().SetTitleSize(0.07)
+    pull_frame.GetXaxis().SetLabelSize(0.07)
+    pull_frame.GetXaxis().SetTitleSize(0.07)
+    pull_frame.GetXaxis().SetTitleOffset(1.2)
+    pull_frame.Draw()
+
+    zero_line = ROOT.TLine(fit_range_low, 0, fit_range_high, 0)
+    zero_line.SetLineColor(green_layla)
+    zero_line.SetLineWidth(2)
+    zero_line.Draw("same")
+
+    canvas.SaveAs(os.path.join(output_dir, f"dedx_{bin_str}_unbinned.png"))
+    canvas.Close()
+
+# --------------------------------------------------------------------------
+# Output files
+#   fit_parameters.txt : "<p_low>: [fit parameters]"  (first entry = peak position)
+#   bin_edges.txt      : p_low  p_high  n_candidates  n_in_window
+# --------------------------------------------------------------------------
+with open(os.path.join(output_dir, "fit_parameters.txt"), "w") as f:
+    for p_low in sorted(results_dict):
+        f.write(f"{p_low:.6f}: {results_dict[p_low]}\n")
+
+with open(os.path.join(output_dir, "bin_edges.txt"), "w") as f:
+    for p_low, p_high, n_cand, n_win in edges_rows:
+        f.write(f"{p_low:.6f} {p_high:.6f} {n_cand} {n_win}\n")
+
+order = "mean1 (peak), sigmaL, sigmaR, N" if FIT_MODEL == "bifurgauss" else "mean1, width1, N"
+print(f"\nSaved parameter order: {order}")
+print(f"Processing finished! Plots and parameters saved in: '{output_dir}/'")
