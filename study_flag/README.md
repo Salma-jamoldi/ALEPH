@@ -1,1 +1,0 @@
-ischargedhadron efficiency study (as a function of momentum) 
