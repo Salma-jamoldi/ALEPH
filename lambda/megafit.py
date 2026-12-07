@@ -330,8 +330,8 @@ REL_RANGE = 0.08
 
 # Region of beta*gamma entering the chi2 (None = no limit). Points outside it
 # are still drawn, but do not contribute to the fit.
-BG_FIT_MIN = 2
-BG_FIT_MAX = 20
+BG_FIT_MIN = 0.6
+BG_FIT_MAX = 200
 SHOW_ONLY_FIT_REGION = True   # True: draw only the points, curve and axis range inside the fit region
 
 
@@ -643,7 +643,7 @@ def plot(smp):
         if xb is not None and not SHOW_ONLY_FIT_REGION:
             lb2 = ROOT.TLine(xb, 1 - REL_RANGE, xb, 1 + REL_RANGE)
             lb2.SetLineStyle(3); lb2.Draw("same"); keep.append(lb2)
-    c.SaveAs(os.path.join(OUTPUT_DIR, f"megafit_zoom_{smp['name']}.pdf"))
+    c.SaveAs(os.path.join(OUTPUT_DIR, f"megafit_1_{smp['name']}.pdf"))
     c.Close()
 
 
