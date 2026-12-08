@@ -5,7 +5,7 @@ import ROOT
 ROOT.EnableImplicitMT()
 ROOT.gROOT.SetBatch(True)
 
-output_dir = "data_dynamic_new2"
+output_dir = "data_dynamic_new"
 os.makedirs(output_dir, exist_ok=True)
 
 # Conversion veto (approach 1): m_ll cuts on the pairs split by chi2
@@ -75,7 +75,7 @@ FIT_MODEL = "gauss"        # "gauss" (mean, width) or "bifurgauss" (mode, sigmaL
 P_START = 1.0
 P_SWITCH = 20.0
 P_END = 20.0
-N_PER_BIN = 500
+N_PER_BIN = 250
 FIXED_STEP = 1.0
 
 # If set to an existing bin_edges.txt, the edges are read from it instead of

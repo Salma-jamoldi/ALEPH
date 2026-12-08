@@ -26,7 +26,7 @@ MC_REQUIRE_TRUTH_PION = True
 
 # Momentum bins (GeV). Several bins are useful to show that the improvement is not
 # specific to one of them; a single bin is obtained with e.g. [16.0, 18.0].
-P_EDGES = np.array([17.0, 18.0])
+P_EDGES = np.array([15.0, 20.0])
 
 N_HIST_BINS = 40
 DEDX_LO, DEDX_HI = 0.8, 2.0
