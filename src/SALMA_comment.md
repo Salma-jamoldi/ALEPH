@@ -1,3 +1,0 @@
--stag1_MC.py is the code for the Z->qq selection only for MC without vertexing
--stage1_Ztautau.py is the code for Z->tautau selection (both for data and MC) with 1 prong and 3 prong pions (the 1 prong is filtered to be pion a posteriori, when doing the fits) using ischarged flag
-- stage1_Ztautau_1p1p.py  is the code for Z->tautau selection (both for data and MC) with 1 prong and 1 prong 
