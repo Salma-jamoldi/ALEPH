@@ -5,7 +5,7 @@ import ROOT
 ROOT.EnableImplicitMT()
 ROOT.gROOT.SetBatch(True)
 
-output_dir = "data_mean_fixed"
+output_dir = "data_mean_dynamic"
 os.makedirs(output_dir, exist_ok=True)
 
 file_paths = "/eos/user/s/sjamoldi/k_short/data/data.root"
@@ -29,16 +29,18 @@ df = df.Define("dedx1",     "ks_trk2_dEdx_wires_value[radius_sel]")
 # --------------------------------------------------------------------------
 FIT_MODEL = "gauss"        # "gauss" (mean, width) or "bifurgauss" (mode, sigmaL, sigmaR)
 
-# Fixed binning: STEP_LOW-GeV bins from P_START to P_SWITCH,
-# then STEP_HIGH-GeV bins from P_SWITCH to P_END.
-P_START = 0.5
+# Dynamic binning: from P_START up to P_SWITCH every bin holds N_PER_BIN
+# candidates (the last dynamic bin also takes the remainder, so it holds
+# between N_PER_BIN and 2*N_PER_BIN - 1). From P_SWITCH to P_END the bins are
+# fixed at FIXED_STEP.
+P_START = 0.4
 P_SWITCH = 5.0
 P_END = 20.0
-STEP_LOW = 0.5
-STEP_HIGH = 1.0
+N_PER_BIN = 10000
+FIXED_STEP = 1.0
 
 # If set to an existing bin_edges.txt, the edges are read from it instead of
-# being built here (use this to run data with exactly the same bins as the MC).
+# being computed (use this to run data with exactly the same bins as the MC).
 EDGES_FILE = None
 
 # Fit window = [window centre - WINDOW_BELOW, window centre + WINDOW_ABOVE],
@@ -90,11 +92,26 @@ def estimate_mode(vals, n_grid=400):
     return float(0.5 * (edges[i] + edges[i + 1]))
 
 
-def fixed_edges():
-    """STEP_LOW bins below P_SWITCH, STEP_HIGH bins from P_SWITCH to P_END."""
-    low = np.arange(P_START, P_SWITCH, STEP_LOW)
-    high = np.arange(P_SWITCH, P_END + STEP_HIGH / 2.0, STEP_HIGH)
-    return np.unique(np.round(np.concatenate([low, high]), 6))
+def compute_edges():
+    """Edges with N_PER_BIN candidates per bin below P_SWITCH, fixed bins above.
+    The candidates counted are exactly those that enter the fits: both
+    daughters pooled, with dE/dx > 0, after the vertex and qt selections.
+    There is no truth matching in data, so no particle-species requirement."""
+    df_p = df.Define(
+        "p_sel",
+        "Concatenate(momentum[dedx>0], momentum1[dedx1>0])",
+    )
+    arr = df_p.AsNumpy(["p_sel"])["p_sel"]
+    p_all = (np.concatenate([np.asarray(v, dtype=np.float64) for v in arr])
+             if len(arr) else np.array([], dtype=np.float64))
+    p_dyn = np.sort(p_all[(p_all >= P_START) & (p_all < P_SWITCH)])
+    print(f"candidates in [{P_START}, {P_SWITCH}) GeV: {len(p_dyn)}")
+
+    n_dyn = max(len(p_dyn) // N_PER_BIN, 1)
+    inner = [float(p_dyn[k * N_PER_BIN]) for k in range(1, n_dyn)]
+    dyn_edges = [P_START] + inner                       # lower edges of the dynamic bins
+    fixed_edges = np.arange(P_SWITCH, P_END + FIXED_STEP / 2.0, FIXED_STEP)
+    return np.unique(np.concatenate([dyn_edges, fixed_edges]))
 
 
 def read_edges(path):
@@ -106,8 +123,8 @@ if EDGES_FILE and os.path.exists(EDGES_FILE):
     p_range = read_edges(EDGES_FILE)
     print(f"Read {len(p_range) - 1} bins from {EDGES_FILE}")
 else:
-    p_range = fixed_edges()
-    print(f"Built {len(p_range) - 1} fixed bins")
+    p_range = compute_edges()
+    print(f"Computed {len(p_range) - 1} bins")
 print("edges:", np.round(p_range, 4))
 
 purple_tecna = ROOT.TColor.GetColor(109, 92, 160)
@@ -125,6 +142,8 @@ for i in range(len(p_range) - 1):
     bin_str = f"{p_low:.4f}_{p_high:.4f}"
     print(f"--> Processing momentum bin: [{p_low:.4f}, {p_high:.4f})")
 
+    # repr() gives the exact double, so the data-driven edges select the same
+    # candidates that were used to build them
     lo, hi = repr(p_low), repr(p_high)
     expr = (
         f"Concatenate("
