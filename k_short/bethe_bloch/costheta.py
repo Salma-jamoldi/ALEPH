@@ -10,7 +10,7 @@ import matplotlib.pyplot as plt
 NTUPLE = "/eos/user/s/sjamoldi/k_short/mc/combined.root"
 TREE = "events"
 LXY_MAX, VZ_MAX, QT_MIN = 30.0, 100.0, 0.11
-OUT_DIR = "ks_regimes_mc"
+OUT_DIR = "ks_costheta"
 REGIMES = [
     ("2 < p < 3 GeV",   2.0,  3.0, (3/255, 171/255, 197/255)),
     ("5 < p < 8 GeV",   5.0,  8.0, (211/255, 41/255, 104/255)),

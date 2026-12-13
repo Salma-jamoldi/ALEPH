@@ -1,4 +1,4 @@
-import os, sys, ast
+import argparse, os, sys, ast
 import numpy as np
 import uproot
 import awkward as ak
@@ -6,8 +6,8 @@ import ROOT
 ROOT.gROOT.SetBatch(True)
 
 # --------------------------------------------------------------------------
-# Configuration. One joint Bethe-Bloch fit per sample type (MC, data), with
-# parameters shared by the species; the mass enters only through
+# Configuration. One joint Bethe-Bloch fit per sample type (MC truth, MC no truth,
+# data), with parameters shared by the species; the mass enters only through
 # beta*gamma = p/m. Species: protons from Lambda, pions from 3-prong taus.
 # --------------------------------------------------------------------------
 TREE_NAME = "events"
@@ -25,6 +25,33 @@ M_P, M_PI = 0.93827, 0.13957
 # (cut on the pair with the higher chi2, cut on the pair with the lower chi2).
 TAU_CUT_HIGH_CHI2 = 0.139
 TAU_CUT_LOW_CHI2 = 0.144
+
+
+# --------------------------------------------------------------------------
+# Region of beta*gamma entering the chi2, set with --bg-min and --bg-max (default:
+# no limit). Points outside it do not contribute to the fit, and are drawn only if
+# SHOW_ONLY_FIT_REGION is False. The name of the output files contains the range.
+# --------------------------------------------------------------------------
+def _limit(text):
+    return None if text.lower() == "none" else float(text)
+
+
+parser = argparse.ArgumentParser(description="Joint Bethe-Bloch fit of the fitted peak positions "
+                                             "of the protons and the tau pions, in beta*gamma.")
+parser.add_argument("--bg-min", type=_limit, default=None,
+                    help="lower limit of beta*gamma in the fit (default: no limit)")
+parser.add_argument("--bg-max", type=_limit, default=None,
+                    help="upper limit of beta*gamma in the fit (default: no limit)")
+args = parser.parse_args()
+
+BG_FIT_MIN = args.bg_min
+BG_FIT_MAX = args.bg_max
+if BG_FIT_MIN is not None and BG_FIT_MAX is not None and BG_FIT_MIN >= BG_FIT_MAX:
+    sys.exit(f"--bg-min ({BG_FIT_MIN}) must be below --bg-max ({BG_FIT_MAX})")
+RANGE_TAG = "bg_{}_{}".format("min" if BG_FIT_MIN is None else f"{BG_FIT_MIN:g}",
+                              "max" if BG_FIT_MAX is None else f"{BG_FIT_MAX:g}")
+print(f"beta*gamma fit range: {BG_FIT_MIN} to {BG_FIT_MAX}")
+SHOW_ONLY_FIT_REGION = True   # True: draw only the points, curve and axis range inside the fit region
 
 
 # --------------------------------------------------------------------------
@@ -98,19 +125,31 @@ TAU_MC_NTUPLE = "/eos/user/s/sjamoldi/new/mc_try1.root"                    # EDI
 TAU_DATA_NTUPLE = "/eos/user/s/sjamoldi/new/data_try1.root"
 TAU_MC_TRUTH_BRANCH = "pfcand3_mc_pdg"                      # EDIT: truth PDG branch of the MC tau pions, None if not used
 
+# Fit directories of the MC without truth matching. SET THESE: the names below are
+# guesses made by analogy with the truth-matched ones.
+PROTON_MC_NONTRUTH_DIR = "mc_nontruth_fits_results"
+TAU_MC_NONTRUTH_DIR = os.path.join(TAU_DIR, "mc_nontruth_fit_results")
+
 SAMPLES = [
     dict(name="mc", label="MC truth", rgb=[(0, 0, 0), (120, 120, 120)],
          species=[
-             species("proton", M_P, "MC_range_truth_dynamic_proton1", PROTON_MC_NTUPLE,
+             species("proton", M_P, "mc_truth_fits_results", PROTON_MC_NTUPLE,
                      proton_momenta(PROTON_MC_NTUPLE, truth=True), p_min=0.65),
-             species("tau pion", M_PI, os.path.join(TAU_DIR, "MC_dynamic_new"), TAU_MC_NTUPLE,
+             species("tau pion", M_PI, os.path.join(TAU_DIR, "mc_truth_fit_results"), TAU_MC_NTUPLE,
                      tau_pion_momenta(TAU_MC_NTUPLE, truth_br=TAU_MC_TRUTH_BRANCH), p_min=1.0),
+         ]),
+    dict(name="mc_nontruth", label="MC no truth", rgb=[(211, 41, 104), (232, 140, 170)],
+         species=[
+             species("proton", M_P, PROTON_MC_NONTRUTH_DIR, PROTON_MC_NTUPLE,
+                     proton_momenta(PROTON_MC_NTUPLE, truth=False), p_min=0.65),
+             species("tau pion", M_PI, TAU_MC_NONTRUTH_DIR, TAU_MC_NTUPLE,
+                     tau_pion_momenta(TAU_MC_NTUPLE), p_min=1.0),
          ]),
     dict(name="data", label="Data", rgb=[(41, 98, 211), (120, 160, 230)],
          species=[
-             species("proton", M_P, "data_dynamic_proton1", PROTON_DATA_NTUPLE,
+             species("proton", M_P, "data_fits_results", PROTON_DATA_NTUPLE,
                      proton_momenta(PROTON_DATA_NTUPLE, truth=False), p_min=0.65),
-             species("tau pion", M_PI, os.path.join(TAU_DIR, "data_dynamic_new"), TAU_DATA_NTUPLE,
+             species("tau pion", M_PI, os.path.join(TAU_DIR, "data_fit_results"), TAU_DATA_NTUPLE,
                      tau_pion_momenta(TAU_DATA_NTUPLE), p_min=1.0),
          ]),
 ]
@@ -168,6 +207,9 @@ def points(sp):
         ey.append(means[lo][1])
     sp["bg"] = np.array(p) / sp["mass"]
     sp["y"], sp["ey"] = np.array(y), np.array(ey)
+    lo_cut = -np.inf if BG_FIT_MIN is None else BG_FIT_MIN
+    hi_cut = np.inf if BG_FIT_MAX is None else BG_FIT_MAX
+    sp["use"] = (sp["bg"] >= lo_cut) & (sp["bg"] <= hi_cut)
 
 
 # --------------------------------------------------------------------------
@@ -192,16 +234,22 @@ def sigma(bg, par, cov):
 
 
 def joint_fit(smp):
-    """Joint chi2 minimisation with ROOT's Minuit2."""
+    """Joint chi2 minimisation with ROOT's Minuit2, on the points inside the
+    beta*gamma fit range."""
     sps = smp["species"]
+
+    data = [(sp["bg"][sp["use"]], sp["y"][sp["use"]], sp["ey"][sp["use"]]) for sp in sps]
+    n_used = sum(len(d[0]) for d in data)
+    if n_used <= 5:
+        sys.exit(f"ERROR: only {n_used} points inside the beta*gamma fit range for {smp['name']}.")
 
     def fcn(x):
         par = (x[0], x[1], x[2], x[3])
         k = x[4]
         tot = 0.0
-        for i, sp in enumerate(sps):
+        for i, (bg_, y_, ey_) in enumerate(data):
             scale = k if i == 1 else 1.0
-            tot += float(np.sum(((sp["y"] - scale * bb(sp["bg"], par)) / sp["ey"]) ** 2))
+            tot += float(np.sum(((y_ - scale * bb(bg_, par)) / ey_) ** 2))
         return tot
 
     functor = ROOT.Math.Functor(fcn, 5)
@@ -228,7 +276,7 @@ def joint_fit(smp):
     smp["par"] = np.array([x[i] for i in range(4)])
     smp["cov"] = np.array([[mini.CovMatrix(i, j) for j in range(4)] for i in range(4)])
     smp["k"] = (x[4], err[4])
-    ndf = sum(len(sp["y"]) for sp in sps) - (5 if FREE_PION_SCALE else 4)
+    ndf = n_used - (5 if FREE_PION_SCALE else 4)
     chi2 = mini.MinValue()
     smp["chi2"], smp["ndf"] = chi2, ndf
     print(f"\n[{smp['label']}] converged = {ok}, status = {mini.Status()}, "
@@ -238,8 +286,9 @@ def joint_fit(smp):
         print(f"  pion scale k = {x[4]:.4f} +- {err[4]:.4f}")
     for i, sp in enumerate(sps):
         k = smp["k"][0] if i == 1 else 1.0
-        c = np.sum(((sp["y"] - k * bb(sp["bg"], smp["par"])) / sp["ey"]) ** 2)
-        print(f"  {sp['name']}: chi2 = {c:.1f} for {len(sp['y'])} points")
+        u = sp["use"]
+        c = np.sum(((sp["y"][u] - k * bb(sp["bg"][u], smp["par"])) / sp["ey"][u]) ** 2)
+        print(f"  {sp['name']}: chi2 = {c:.1f} for {int(u.sum())} of {len(sp['y'])} points")
     print("  params = np.array(", np.array2string(smp["par"], separator=", ", precision=5), ")")
     print("  cov =\n", np.array2string(smp["cov"], separator=", ", precision=5))
     smp["_keep"] = (mini, functor)   # keep the ROOT objects alive
@@ -270,8 +319,17 @@ def line(x, y, col, w=3):
 
 def plot(smp):
     sps = smp["species"]
-    lo = min(sp["bg"].min() for sp in sps) * 0.8
-    hi = max(sp["bg"].max() for sp in sps) * 1.2
+
+    def shown(sp):
+        return sp["use"] if SHOW_ONLY_FIT_REGION else np.ones(len(sp["bg"]), dtype=bool)
+
+    lo = min(sp["bg"][shown(sp)].min() for sp in sps if shown(sp).any()) * 0.8
+    hi = max(sp["bg"][shown(sp)].max() for sp in sps if shown(sp).any()) * 1.2
+    if SHOW_ONLY_FIT_REGION:
+        if BG_FIT_MIN is not None:
+            lo = max(lo, BG_FIT_MIN)
+        if BG_FIT_MAX is not None:
+            hi = min(hi, BG_FIT_MAX)
     bg = lo * (hi / lo) ** (np.arange(N_GRID) / (N_GRID - 1))
     f, s = bb(bg, smp["par"]), sigma(bg, smp["par"], smp["cov"])
     col0 = ROOT.TColor.GetColor(*smp["rgb"][0])
@@ -288,10 +346,11 @@ def plot(smp):
     mg = ROOT.TMultiGraph()
     grs = []
     for sp, rgb, mk in zip(sps, smp["rgb"], (20, 24)):
-        g = ROOT.TGraphErrors(len(sp["y"]))
-        for i in range(len(sp["y"])):
-            g.SetPoint(i, sp["bg"][i], sp["y"][i])
-            g.SetPointError(i, 0, sp["ey"][i])
+        idx = np.where(shown(sp))[0]
+        g = ROOT.TGraphErrors(len(idx))
+        for j, i in enumerate(idx):
+            g.SetPoint(j, sp["bg"][i], sp["y"][i])
+            g.SetPointError(j, 0, sp["ey"][i])
         col = ROOT.TColor.GetColor(*rgb)
         g.SetMarkerStyle(mk); g.SetMarkerColor(col); g.SetLineColor(col)
         mg.Add(g, "P"); grs.append(g)
@@ -310,15 +369,21 @@ def plot(smp):
         leg.AddEntry(g, f"{smp['label']} {sp['name']}", "P")
     leg.AddEntry(cv, "Joint Bethe-Bloch", "L")
     leg.Draw()
+    p1.Update()
+    for xb in (BG_FIT_MIN, BG_FIT_MAX):          # limits of the fit region
+        if xb is not None and not SHOW_ONLY_FIT_REGION:
+            lb = ROOT.TLine(xb, p1.GetUymin(), xb, p1.GetUymax())
+            lb.SetLineStyle(3); lb.Draw("same"); keep.append(lb)
 
     p2.cd()
     mg2 = ROOT.TMultiGraph()
     for sp, rgb, mk in zip(sps, smp["rgb"], (20, 24)):
         fr = bb(sp["bg"], smp["par"])
-        g = ROOT.TGraphErrors(len(sp["y"]))
-        for i in range(len(sp["y"])):
-            g.SetPoint(i, sp["bg"][i], sp["y"][i] / fr[i])
-            g.SetPointError(i, 0, sp["ey"][i] / fr[i])
+        idx = np.where(shown(sp))[0]
+        g = ROOT.TGraphErrors(len(idx))
+        for j, i in enumerate(idx):
+            g.SetPoint(j, sp["bg"][i], sp["y"][i] / fr[i])
+            g.SetPointError(j, 0, sp["ey"][i] / fr[i])
         col = ROOT.TColor.GetColor(*rgb)
         g.SetMarkerStyle(mk); g.SetMarkerColor(col); g.SetLineColor(col)
         mg2.Add(g, "P"); keep.append(g)
@@ -333,7 +398,11 @@ def plot(smp):
     if SHOW_BANDS:
         rb = band(bg, np.ones(N_GRID), s / f, col0); rb.Draw("F SAME"); keep.append(rb)
     ul = ROOT.TLine(lo, 1, hi, 1); ul.SetLineStyle(2); ul.Draw("same")
-    c.SaveAs(os.path.join(OUTPUT_DIR, f"megafit_{smp['name']}.pdf"))
+    for xb in (BG_FIT_MIN, BG_FIT_MAX):
+        if xb is not None and not SHOW_ONLY_FIT_REGION:
+            lb2 = ROOT.TLine(xb, 1 - REL_RANGE, xb, 1 + REL_RANGE)
+            lb2.SetLineStyle(3); lb2.Draw("same"); keep.append(lb2)
+    c.SaveAs(os.path.join(OUTPUT_DIR, f"megafit_{smp['name']}_{RANGE_TAG}.pdf"))
     c.Close()
 
 

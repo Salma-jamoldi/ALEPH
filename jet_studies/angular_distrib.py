@@ -235,8 +235,7 @@ for label, lo, hi, nb in RANGES:
     line.Draw()
 
     keep += [h_mc, h_da, ratio, leg, line, top, bot]
-    for ext in ("pdf", "png"):
-        canvas.SaveAs(os.path.join(output_dir, f"jet_pair_cos_{PAIR_MODE}_{label}.{ext}"))
+    canvas.SaveAs(os.path.join(output_dir, f"jet_pair_cos_{PAIR_MODE}_{label}.pdf"))
     canvas.Close()
 
 print(f"\nPlots saved in '{output_dir}/'")

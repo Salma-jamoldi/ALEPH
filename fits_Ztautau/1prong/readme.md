@@ -1,1 +1,0 @@
-bethe_new_mc_comp.py-> code that compares curves and data points (truth-matched and non truth-matched) pions from Z->tautau consdering the update convertor and the fixed bugs. This produced the pdf bethe_bloch_truth_vs_data_with_correct_p.pdf
