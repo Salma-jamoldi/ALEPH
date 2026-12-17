@@ -16,7 +16,8 @@ Options after `--`: --doData (no truth branches, data beam spot), --MCflavour N
 (MC only: keep events of one primary quark flavour, 1-5 = d u s c b, default
 all), --year, --noRunList and --excludeRuns RUN [RUN ...] (the run selection of
 stage1, from run_list.py; the last two data only), --beamspotJson PATH (data
-only). An unknown option is an error.
+only), --dedxCorrected (MC only: add ks_trk{1,2}_dEdx_wires_valueCorr). An
+unknown option is an error.
 
 The events kept are stage1's: on data the runs of the run list and event class
 16, on MC the class-16 events with a primary quark (of flavour N with
@@ -71,6 +72,9 @@ daughter without a track (origIdx -1).
                                        protons, mostly on the pads, even when _value is valid)
       _pull_<h>                        (value - expected_<h>) / sigma_<h> (-999, also when
                                        expected_<h> is -999 or sigma_<h> <= 0)
+    ks_trk{1,2}_dEdx_wires_valueCorr   MC only, with --dedxCorrected: the wire _value corrected for the
+                                       length of the wire samples (dedx_mc_correction.h); -999 as _value.
+                                       _pull_<h> uses the uncorrected _value
     ks_trk{1,2}_dEdx_wiresQDEDXM_{value,expected_<h>,sigma_<h>,pull_<h>}
                                        MC only: the same from ALPHA's parametrised simulation QDEDXM
                                        (dEdxWiresQDEDXMPID; -999, also in an event without the ALPHA
@@ -164,12 +168,17 @@ class Analysis():
                             help='Data only: keep every run instead of the run list (--excludeRuns still applies).')
         parser.add_argument('--beamspotJson', default=os.environ.get("ALEPH_BEAMSPOT_JSON", BEAMSPOT_JSON),
                             help='Data only: per-run beam-spot positions.')
+        parser.add_argument('--dedxCorrected', action='store_true',
+                            help='MC only: add ks_trk{1,2}_dEdx_wires_valueCorr, corrected for the sample length.')
         self.ana_args, unknown = parser.parse_known_args(cmdline_args['remaining'])
         if unknown:
             print(f"----> ERROR: unrecognised arguments: {' '.join(unknown)}")
             sys.exit(1)
         if not self.ana_args.doData and (self.ana_args.excludeRuns or self.ana_args.noRunList):
             print("----> ERROR: --excludeRuns and --noRunList apply to data only (--doData).")
+            sys.exit(1)
+        if self.ana_args.doData and self.ana_args.dedxCorrected:
+            print("----> ERROR: --dedxCorrected applies to simulation only.")
             sys.exit(1)
         if self.ana_args.doData and self.ana_args.MCflavour is not None:
             print("----> WARNING: Incompatible input arguments: --MCflavour defined with --doData, will be ignored.")
@@ -184,7 +193,7 @@ class Analysis():
         self.n_threads = 16      # -j on the command line overrides
 
         # aleph_units.h / analyzer_pvnew.h carry the constants named below
-        self.include_paths = ["aleph_units.h", "analyzer.h", "analyzer_pvnew.h", "analyzer_truth.h", "analyzer_trkaux.h", "analyzer_v0new.h", "analyzer_alephvars.h"]
+        self.include_paths = ["aleph_units.h", "analyzer.h", "analyzer_pvnew.h", "analyzer_truth.h", "analyzer_trkaux.h", "analyzer_v0new.h", "analyzer_alephvars.h", "dedx_mc_correction.h"]
 
     def analyzers(self, df):
 
@@ -332,6 +341,10 @@ class Analysis():
         for name, coll, npar, empty_ok in dets:
             df = df.Define(f"trkDedx_{name}", f'{AV}::trackDedx({coll}, _{coll}_parameters, Tracks.size(), '
                                               f'{AV}::{npar}, "{coll}", {empty_ok})')
+        # simulation only: wire dE/dx corrected for the sample length (dedx_mc_correction.h)
+        if self.ana_args.dedxCorrected:
+            df = df.Define("trkDedxWiresCorr", "FCCAnalyses::AlephDedxMc::correctedWires(trkDedx_wires.value, "
+                                               "trkDedx_wires.nSamples, trkDedx_wires.trackLength, Tracks, _Tracks_trackStates)")
         # MC only: ALPHA's best-match MC particle of each track (KBESTM) and its first parent
         if not self.ana_args.doData:
             df = df.Define("trkBestMatch", f"{AV}::trackBestMatchTruth(Tracks.size(), dEdxWiresQDEDXMPID.empty(), "
@@ -350,6 +363,9 @@ class Analysis():
                 for k, h in enumerate(DEDX_HYPOS):
                     self.aleph_branches.append(f"ks_{t}_dEdx_{name}_pull_{h}")
                     df = df.Define(self.aleph_branches[-1], f"ROOT::VecOps::Take(trkDedx_{name}.pull[{k}], _ks_{t}_take, {AV}::kNotAvailable)")
+            if self.ana_args.dedxCorrected:
+                self.aleph_branches.append(f"ks_{t}_dEdx_wires_valueCorr")
+                df = df.Define(self.aleph_branches[-1], f"ROOT::VecOps::Take(trkDedxWiresCorr, _ks_{t}_take, {AV}::kNotAvailable)")
             if not self.ana_args.doData:
                 for b, m in (("truePdg", "pdg"), ("trueMotherPdg", "motherPdg")):
                     self.aleph_branches.append(f"ks_{t}_{b}")

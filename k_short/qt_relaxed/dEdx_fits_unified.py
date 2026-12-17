@@ -5,6 +5,7 @@ One script for the three configurations:
                         to <outdir>/bin_edges.txt
   mc                  : reads the data bin edges (--edges), no truth selection
   mc --pdg            : reads the data bin edges (--edges), requires |pdg| == 211
+With --dedx-corrected, the MC runs use the dE/dx corrected for the sample length.
 
 Usage
   python dEdx_fits_unified.py --sample data --outdir DATA_DIR
@@ -29,10 +30,15 @@ parser.add_argument("--edges", default=None,
                     help="bin_edges.txt from the data run; required for --sample mc")
 parser.add_argument("--pdg", action="store_true",
                     help="MC only: keep truth-matched pions, |pdg| == 211")
+parser.add_argument("--dedx-corrected", action="store_true",
+                    help="MC only: use the dE/dx corrected for the sample length (branches "
+                         "*_dEdx_wires_valueCorr, written by the producers with --dedxCorrected)")
 args = parser.parse_args()
 
 if args.sample == "data" and args.pdg:
     sys.exit("--pdg is only meaningful for --sample mc")
+if args.sample == "data" and args.dedx_corrected:
+    sys.exit("--dedx-corrected is only meaningful for --sample mc")
 if args.sample == "mc" and not (args.edges and os.path.exists(args.edges)):
     sys.exit("--sample mc requires --edges pointing to an existing data bin_edges.txt")
 
@@ -57,6 +63,10 @@ if is_mc != (args.sample == "mc"):
     sys.exit(f"--sample {args.sample} does not match the input file "
              f"(truth branches present: {is_mc})")
 USE_PDG = is_mc and args.pdg
+DEDX = "dEdx_wires_valueCorr" if args.dedx_corrected else "dEdx_wires_value"
+if args.dedx_corrected and f"ks_trk1_{DEDX}" not in columns:
+    sys.exit(f"{INPUT_PATHS['mc']} has no ks_trk1_{DEDX}: run the producer with --dedxCorrected "
+             "and set INPUT_PATHS to its output")
 print(f"sample = {args.sample}, truth branches = {is_mc}, |pdg| == 211 required = {USE_PDG}")
 
 # --------------------------------------------------------------------------
@@ -71,9 +81,9 @@ df = df.Define("radius_sel", "radius_sel1 && qt_sel")
 
 # The same mask is applied to everything that is used.
 df = df.Define("momentum", "ks_trk1_p[radius_sel]")
-df = df.Define("dedx",     "ks_trk1_dEdx_wires_value[radius_sel]")
+df = df.Define("dedx",     f"ks_trk1_{DEDX}[radius_sel]")
 df = df.Define("momentum1", "ks_trk2_p[radius_sel]")
-df = df.Define("dedx1",     "ks_trk2_dEdx_wires_value[radius_sel]")
+df = df.Define("dedx1",     f"ks_trk2_{DEDX}[radius_sel]")
 if USE_PDG:
     df = df.Define("mc_pdg",  "ks_trk1_truePdg[radius_sel]")
     df = df.Define("mc_pdg1", "ks_trk2_truePdg[radius_sel]")
@@ -91,8 +101,8 @@ P_END = 20.0
 N_PER_BIN = 10000
 FIXED_STEP = 1.0
 
-# Fit window = [mean - WINDOW_BELOW, mean + WINDOW_ABOVE], centred on the mean
-# dE/dx of the candidates in the bin.
+# Fit window = [median - WINDOW_BELOW, median + WINDOW_ABOVE], centred on the
+# median dE/dx of the candidates in the bin.
 WINDOW_BELOW = 0.15
 WINDOW_ABOVE = 0.15
 MIN_ENTRIES = 30           # skip bins with fewer entries in the window
@@ -192,7 +202,7 @@ for i in range(len(p_range) - 1):
         edges_rows.append((p_low, p_high, len(flat_all), 0))
         continue
 
-    window_centre = float(np.mean(flat_all))
+    window_centre = float(np.median(flat_all))
     fit_range_low = window_centre - WINDOW_BELOW
     fit_range_high = window_centre + WINDOW_ABOVE
 

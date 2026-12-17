@@ -97,13 +97,13 @@ For each configuration `<name>`, the script writes `bethe_bloch_<name>.pdf`, wit
 python compare_proton.py --bb-dir BB_DIR --outdir CMP_DIR
 ```
 
-The script compares the truth-matched MC with the data (`mc_truth_over_data`), the MC without truth matching with the truth-matched MC (`mc_over_mc_truth`) and the data with the $\alpha$ cut with the data without it (`data_alpha_over_data`). A comparison is skipped if one of its files is missing. The main pad shows the fitted points and the curves of both samples with their $1\sigma$ bands. The ratio pad shows the ratio of the curves with its band and the ratio of the fitted points, taken bin by bin over the bins common to both samples.
+The script compares the MC selected like the data, without truth matching, with the data (`mc_over_data`), the truth-matched MC with the data (`mc_truth_over_data`), the MC without truth matching with the truth-matched MC (`mc_over_mc_truth`) and the data with the $\alpha$ cut with the data without it (`data_alpha_over_data`). A comparison is skipped if one of its files is missing. The main pad shows the fitted points and the curves of both samples with their $1\sigma$ bands. The ratio pad shows the ratio of the curves with its band and the ratio of the fitted points, taken bin by bin over the bins common to both samples.
 
 The $1\sigma$ band is the 16th to 84th percentile of 50 000 toy curves drawn from a multivariate Gaussian with the fitted parameters and their full covariance matrix. The ratio band is computed toy by toy. The two samples of a comparison are treated as independent, although the two MC samples, and the $\alpha$-cut data and the data, share events. The uncertainties of those ratios are therefore overestimated. All JSON files must have the same particle, mass and fitted momentum range. The settings are at the top of the script.
 
 | Setting | Meaning |
 |---|---|
-| `CURVES_OVER_FULL_RANGE` | curves and bands span the whole axis if true, and only the fitted range if false |
+| `CURVES_OVER_FULL_RANGE` | curves and bands span the whole axis if true, and only the fitted range if false (default) |
 | `Y_RANGE` | range of the main pad, or `None` for an automatic range |
 | `RATIO_RANGES` | ratio range per comparison, which is automatic and symmetric around one if not given |
 
@@ -145,10 +145,33 @@ The protons come from the $\Lambda$ ntuples with the selection above. The moment
 | Pions from | Selection |
 |---|---|
 | $K_S$ (`megafit.py`) | $L_{xy} < 30$, $\lvert v_z\rvert < 100$, $q_T > 0.11$, $\mathrm{d}E/\mathrm{d}x > 0$; $0.1 \le p < 20$ GeV; in the truth-matched MC $\lvert\mathrm{pdg}\rvert = 211$ |
-| three-prong $\tau$ (`megafit_tau.py`) | exactly two opposite-sign converged pairs, the pair with the lower $\chi^2$ with $m_{ee} > 0.144$ GeV and the other with $m_{ee} > 0.139$ GeV; $1 \le p < 20$ GeV; in the truth-matched MC $\lvert\mathrm{pdg}\rvert = 211$ |
+| three-prong $\tau$ (`megafit_tau.py`) | exactly two opposite-sign converged pairs, the pair with the lower $\chi^2$ with $m_{ee} > 0.144$ GeV and the other with $m_{ee} > 0.139$ GeV, $\mathrm{d}E/\mathrm{d}x > 0$; $1 \le p < 20$ GeV; in the truth-matched MC $\lvert\mathrm{pdg}\rvert = 211$ and `jet3_same_vertex == 1` |
 
-The sample `mc_nontruth` uses the same MC ntuples without the truth requirement, and the fit directories of the fits made without truth matching. The input directories and ntuples are set at the top of each script, and the directory of the proton fits without truth matching must be set in `PROTON_MC_NONTRUTH_DIR`, as well as `TAU_MC_NONTRUTH_DIR` in `megafit_tau.py`. A script exits at the start if one of the directories does not exist.
+The sample `mc_nontruth` uses the same MC ntuples without the truth requirement, and the fit directories of the fits made without truth matching. The input directories and ntuples are set at the top of each script: the pion fits are read from `k_short/bethe_bloch/` and `fits_Ztautau/3prong_mee/` of this repository, the proton fits from the current directory. The directory of the proton fits without truth matching must be set in `PROTON_MC_NONTRUTH_DIR`, as well as `TAU_MC_NONTRUTH_DIR` in `megafit_tau.py`. A script exits at the start if one of the directories does not exist.
+
+### Simulation corrected for the sample length
+
+In the simulation the wire $\mathrm{d}E/\mathrm{d}x$ of tracks near minimum ionisation rises with the sample length, the track length divided by the number of wire samples. The data show no such rise. Protons from $\Lambda$ and pions from $K_S$ with the same $\beta\gamma$ have different sample lengths, so in the simulation they do not lie on one curve. `src/dedx_mc_correction.h` corrects the value of every simulated track. The correction is off by default and is never applied to data. To use it:
+
+```bash
+# 1. in src/: MC ntuples with the additional branches *_dEdx_wires_valueCorr (the stored branches are kept),
+#    from the same input files as the present MC ntuples
+fccanalysis run Lambdappi_example.py -i INPUT.root -o OUTPUT.root -- --dedxCorrected
+fccanalysis run Kspipi_example.py -i INPUT.root -o OUTPUT.root -- --dedxCorrected
+# Then set the MC paths at the top of the scripts below to the new ntuples.
+# 2. in lambda/
+python dEdx_fits_unified.py --sample mc --outdir mc_nontruth_fits_results_corrected --edges data_fits_results/bin_edges.txt --dedx-corrected
+python dEdx_fits_unified.py --sample mc --pdg --outdir mc_truth_fits_results_corrected --edges data_fits_results/bin_edges.txt --dedx-corrected
+# 3. in k_short/bethe_bloch/
+python dEdx_fits_unified.py --sample mc --outdir MC_nontruth_fit_results_corrected --edges data_fit_results/bin_edges.txt --dedx-corrected
+python dEdx_fits_unified.py --sample mc --pdg --outdir MC_truth_fit_results_corrected --edges data_fit_results/bin_edges.txt --dedx-corrected
+# 4. in lambda/ (bethe.py of the K_S analysis takes the same option)
+python bethe.py --outdir bethe_corrected --data-dir data_fits_results --mc-dir mc_nontruth_fits_results_corrected --mc-truth-dir mc_truth_fits_results_corrected --dedx-corrected
+python megafit.py --dedx-corrected     # needs the directory names above, writes to megafit_corrected
+```
+
+The data fits do not change. `bethe.py` records the option in the MC JSON files. `corrections.py` and `corrections_byangle.py` of the $K_S$ analysis take the option too, and stop if it does not match the JSON files in `--ks-dir`. `contamination_study.py` uses it for the fit window of the $\Lambda$ and $K_S$ samples. Give `corrections_byangle.py` and `contamination_study.py` a separate `--outdir`, otherwise they overwrite the uncorrected results. The three-prong $\tau$ ntuples have no corrected branch: do not combine corrected results with them in `megafit_tau.py` or `ks_tau_comp.py`.
 
 ## Consistency requirements
 
-The selection used to compute the bin-mean momenta must be identical to the one of the fits that produced the peak positions, for every species and sample. This applies to the cuts on the vertex and $q_T$, the truth requirements, and for the tau pions the veto cuts. The three-prong momenta in `megafit_tau.py` include candidates with $\mathrm{d}E/\mathrm{d}x \le 0$ unless `dedx_positive=True` is passed to `tau_pion_momenta`, whereas the fits only use positive values. The parameters of `bethe.py` and of the compared JSON files must use the same particle mass and momentum range, which `compare_proton.py` checks.
+The selection used to compute the bin-mean momenta must be identical to the one of the fits that produced the peak positions, for every species and sample. This applies to the cuts on the vertex and $q_T$, the truth requirements, and for the tau pions the veto cuts. The parameters of `bethe.py` and of the compared JSON files must use the same particle mass and momentum range, which `compare_proton.py` checks.

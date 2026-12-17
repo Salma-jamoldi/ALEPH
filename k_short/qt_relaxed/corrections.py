@@ -9,15 +9,16 @@ Every MC pion has its dE/dx multiplied by
     w(p) = BB_data(p) / BB_MC(p),
 
 evaluated at the pion's own momentum, where BB_data and BB_MC are the Bethe-Bloch
-parametrisations of the K_S pions in data and in truth-matched MC. Both are read
+parametrisations of the K_S pions in data and in MC selected like the data. Both are read
 (central values) from the JSON files written by bethe.py:
 
     <ks-dir>/bethe_bloch_data.json        K_S, data
-    <ks-dir>/bethe_bloch_mc_truth.json    K_S, truth-matched MC
+    <ks-dir>/bethe_bloch_mc.json          K_S, MC without truth matching
 
 K_S selection (the one of the K_S dE/dx fits)
   Lxy = sqrt(vx^2 + vy^2) < KS_LXY_MAX, |vz| < KS_VZ_MAX, qT > KS_QT_MIN;
-  both daughters pooled, dE/dx > 0; in MC, |pdg| == 211 (MC_REQUIRE_TRUTH_PION).
+  both daughters pooled, dE/dx > 0. The same in MC; with MC_REQUIRE_TRUTH_PION,
+  |pdg| == 211 as well.
 
 In every momentum bin the normalised dE/dx distributions of data, raw MC and
 corrected MC are drawn, with the MC/data ratios underneath. For raw and corrected
@@ -57,10 +58,13 @@ ROOT.gROOT.SetBatch(True)
 parser = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("--ks-dir", required=True,
-                    help="bethe.py output directory of the K_S pions (data and truth-matched MC)")
+                    help="bethe.py output directory of the K_S pions (data and MC)")
 parser.add_argument("--outdir", required=True, help="output directory (free choice)")
 parser.add_argument("--data-path", default="/eos/user/s/sjamoldi/k_short/data/data.root")
 parser.add_argument("--mc-path", default="/eos/user/s/sjamoldi/k_short/mc/*/mc.root")
+parser.add_argument("--dedx-corrected", action="store_true",
+                    help="MC: use the dE/dx corrected for the sample length; --ks-dir must come from "
+                         "fits made with --dedx-corrected")
 args = parser.parse_args()
 
 # --------------------------------------------------------------------------
@@ -68,14 +72,13 @@ args = parser.parse_args()
 # --------------------------------------------------------------------------
 TREE_NAME = "events"
 KS_DATA_JSON = "bethe_bloch_data.json"
-KS_MC_JSON = "bethe_bloch_mc_truth.json"
+# The data cannot be truth-matched, so the MC is not either
+MC_REQUIRE_TRUTH_PION = False
+KS_MC_JSON = "bethe_bloch_mc_truth.json" if MC_REQUIRE_TRUTH_PION else "bethe_bloch_mc.json"
 PARAMETER_ORDER = ["P2", "P3", "P4", "P5"]
 
 # K_S selection (keep identical to the K_S dynamic fit)
 KS_LXY_MAX, KS_VZ_MAX, KS_QT_MIN = 30.0, 100.0, 0.05
-
-# Truth matching exists in MC only
-MC_REQUIRE_TRUTH_PION = True
 
 P_CORR_MIN, P_CORR_MAX = 1.0, 20.0     # momentum range of the correction
 
@@ -114,7 +117,7 @@ def load_bethe(path):
         print(f"  WARNING: the fitted range does not cover {P_CORR_MIN}-{P_CORR_MAX} GeV; "
               f"the correction is extrapolated there")
     return {"vals": np.array([r["parameters"][n]["value"] for n in PARAMETER_ORDER]),
-            "mass": s["mass_GeV"]}
+            "mass": s["mass_GeV"], "dedx_corrected": s.get("dedx_corrected", False)}
 
 
 def bethe_bloch_np(p, mass, P2, P3, P4, P5):
@@ -125,6 +128,8 @@ def bethe_bloch_np(p, mass, P2, P3, P4, P5):
 
 ks_data = load_bethe(os.path.join(args.ks_dir, KS_DATA_JSON))
 ks_mc = load_bethe(os.path.join(args.ks_dir, KS_MC_JSON))
+if ks_mc["dedx_corrected"] != args.dedx_corrected:
+    sys.exit("--dedx-corrected does not match the MC fits in --ks-dir")
 if abs(ks_data["mass"] - ks_mc["mass"]) > 1e-12:
     sys.exit("the K_S data and MC parametrisations use different masses")
 
@@ -142,8 +147,8 @@ def load_ks_pions(path, is_mc):
     """Momentum and dE/dx of the selected K_S daughters, both pooled: Lxy, |vz| and qT
     cuts on the K_S candidate, dE/dx > 0 (and |pdg| == 211 in MC if
     MC_REQUIRE_TRUTH_PION)."""
-    branches = ["ks_trk1_p", "ks_trk2_p",
-                "ks_trk1_dEdx_wires_value", "ks_trk2_dEdx_wires_value",
+    dedx = "dEdx_wires_valueCorr" if is_mc and args.dedx_corrected else "dEdx_wires_value"
+    branches = ["ks_trk1_p", "ks_trk2_p", f"ks_trk1_{dedx}", f"ks_trk2_{dedx}",
                 "ks_vx", "ks_vy", "ks_vz", "ks_qt"]
     use_truth = is_mc and MC_REQUIRE_TRUTH_PION
     if use_truth:
@@ -155,11 +160,11 @@ def load_ks_pions(path, is_mc):
 
     p_all, d_all = [], []
     for k in (1, 2):
-        sel = cand_sel & (a[f"ks_trk{k}_dEdx_wires_value"] > 0)
+        sel = cand_sel & (a[f"ks_trk{k}_{dedx}"] > 0)
         if use_truth:
             sel = sel & (abs(a[f"ks_trk{k}_truePdg"]) == 211)
         p_all.append(ak.to_numpy(ak.flatten(a[f"ks_trk{k}_p"][sel], axis=None)).astype(np.float64))
-        d_all.append(ak.to_numpy(ak.flatten(a[f"ks_trk{k}_dEdx_wires_value"][sel],
+        d_all.append(ak.to_numpy(ak.flatten(a[f"ks_trk{k}_{dedx}"][sel],
                                             axis=None)).astype(np.float64))
     p = np.concatenate(p_all)
     d = np.concatenate(d_all)

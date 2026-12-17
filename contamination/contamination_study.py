@@ -34,6 +34,8 @@ parser.add_argument("--flag", default="pfcand3_isChargedHad",
 parser.add_argument("--pion-edges", help="bin_edges.txt of the pfcand3 data fit")
 parser.add_argument("--proton-edges", help="bin_edges.txt of the plain Lambda data fit")
 parser.add_argument("--ks-edges", help="bin_edges.txt of the K_S data fit")
+parser.add_argument("--dedx-corrected", action="store_true",
+                    help="Lambda and K_S: place the fit window on the dE/dx corrected for the sample length")
 args = parser.parse_args()
 
 ROOT.gROOT.SetBatch(True)
@@ -41,6 +43,7 @@ ROOT.EnableImplicitMT()
 
 # ---- configuration (same values as in the fit scripts) -------------------
 TREE = "events"
+DEDX = "dEdx_wires_valueCorr" if args.dedx_corrected else "dEdx_wires_value"   # Lambda and K_S
 PION_MC = "/eos/user/s/sjamoldi/new/mc_try1.root"
 LAMBDA_MC = "/eos/user/s/sjamoldi/lambda/mc/mc.root"
 KS_MC = "/eos/user/s/sjamoldi/k_short/mc/*/mc.root"
@@ -253,15 +256,15 @@ study("pion", "Pion sample (pfcand3)", p, dedx, pdg,
       [("nocut", "No rejection", "grey", np.ones(len(p), dtype=bool)),
        ("flag", "isChargedHad", BLUE, flag),
        ("veto", "Conversion veto", PINK, veto)],
-      read_edges(args.pion_edges, "pion"), "pi", np.mean)
+      read_edges(args.pion_edges, "pion"), "pi", np.median)
 
 # ---- protons from Lambda (track 1) ---------------------------------------
 df = ROOT.RDataFrame(TREE, LAMBDA_MC)
-require(df, ["lam_trk1_p", "lam_trk1_dEdx_wires_value", "lam_trk1_truePdg"], LAMBDA_MC)
+require(df, ["lam_trk1_p", f"lam_trk1_{DEDX}", "lam_trk1_truePdg"], LAMBDA_MC)
 df = df.Define("radius", "sqrt(lam_vx*lam_vx + lam_vy*lam_vy)")
 df = df.Define("sel", f"radius < {LXY_MAX} && abs(lam_vz) < {VZ_MAX} && lam_qt > {QT_MIN_LAMBDA}")
 df = df.Define("p_c", "lam_trk1_p[sel]")
-df = df.Define("dedx_c", "lam_trk1_dEdx_wires_value[sel]")
+df = df.Define("dedx_c", f"lam_trk1_{DEDX}[sel]")
 df = df.Define("pdg_c", "lam_trk1_truePdg[sel]")
 df = df.Define("alpha_c", f"ROOT::VecOps::RVec<int>(abs(lam_alpha[sel]) < {ALPHA_MAX})")
 arr = df.AsNumpy(["p_c", "dedx_c", "pdg_c", "alpha_c"])
@@ -278,10 +281,10 @@ study("proton", r"Proton sample ($\Lambda$ track 1)", p, dedx, pdg,
 
 # ---- pions from K_S (both daughters) -------------------------------------
 df = ROOT.RDataFrame(TREE, KS_MC)
-require(df, ["ks_trk1_truePdg", "ks_trk2_truePdg"], KS_MC)
+require(df, ["ks_trk1_truePdg", "ks_trk2_truePdg", f"ks_trk1_{DEDX}", f"ks_trk2_{DEDX}"], KS_MC)
 df = df.Define("radius", "sqrt(ks_vx*ks_vx + ks_vy*ks_vy)")
 df = df.Define("sel", f"radius < {LXY_MAX} && abs(ks_vz) < {VZ_MAX} && ks_qt > {QT_MIN_KS}")
-for out, branch in (("p_c", "p"), ("dedx_c", "dEdx_wires_value"), ("pdg_c", "truePdg")):
+for out, branch in (("p_c", "p"), ("dedx_c", DEDX), ("pdg_c", "truePdg")):
     df = df.Define(out, f"ROOT::VecOps::Concatenate(ks_trk1_{branch}[sel], ks_trk2_{branch}[sel])")
 arr = df.AsNumpy(["p_c", "dedx_c", "pdg_c"])
 p = flatten(arr["p_c"])
@@ -290,6 +293,6 @@ pdg = np.abs(flatten(arr["pdg_c"]))
 
 study("ks_pion", r"Pion sample ($K_S$ daughters)", p, dedx, pdg,
       [("fit", "Fit selection", PURPLE, np.ones(len(p), dtype=bool))],
-      read_edges(args.ks_edges, "ks"), "pi", np.mean)
+      read_edges(args.ks_edges, "ks"), "pi", np.median)
 
 print(f"\nPlots and tables saved in '{args.outdir}/'")

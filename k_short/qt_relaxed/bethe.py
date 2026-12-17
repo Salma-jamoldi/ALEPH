@@ -39,6 +39,9 @@ parser.add_argument("--data-dir", default=None, help="fit output directory of th
 parser.add_argument("--mc-dir", default=None, help="fit output directory of the MC run")
 parser.add_argument("--mc-truth-dir", default=None,
                     help="fit output directory of the MC run with --pdg")
+parser.add_argument("--dedx-corrected", action="store_true",
+                    help="the MC fits were made with --dedx-corrected; recorded in the JSON files "
+                         "(the correction does not change the bin-mean momenta)")
 args = parser.parse_args()
 
 # --------------------------------------------------------------------------
@@ -77,7 +80,7 @@ P_MAX = 20.0
 # identical to them, otherwise the bin-mean momenta describe different
 # candidates from those that were fitted.
 LXY_MAX = 30.0     # transverse decay radius upper bound
-VZ_MAX = 100.0     # ks_vz < VZ_MAX (no absolute value, as in the dE/dx fits)
+VZ_MAX = 100.0     # |ks_vz| upper bound
 QT_MIN = 0.05    # Armenteros qT cut
 
 EPS = 1e-9
@@ -150,7 +153,7 @@ def compute_bin_mean_momentum(path, bins, use_truth):
     """Returns {p_low: mean momentum of the candidates entering the dE/dx fit of
     the bin [p_low, p_high)}, for bins = {p_low: p_high}. For both daughters:
 
-        Lxy < LXY_MAX, ks_vz < VZ_MAX, qT > QT_MIN, dE/dx > 0
+        Lxy < LXY_MAX, |ks_vz| < VZ_MAX, qT > QT_MIN, dE/dx > 0
         (and |pdg| == 211 if use_truth)
 
     The two daughters are pooled before averaging. A bin with no entries falls
@@ -348,6 +351,8 @@ def fit_configuration(name, cfg):
         "points": [{"p_low": p_lows[k], "p_high": bins[p_lows[k]], "p_mean": p_vals[k],
                     "dedx": mean_vals[k], "dedx_err": mean_errs[k]} for k in range(n_points)],
     }
+    if args.dedx_corrected and cfg["path"] == INPUT_PATHS["mc"]:
+        result["settings"]["dedx_corrected"] = True
     json_path = os.path.join(args.outdir, f"bethe_bloch_{name}.json")
     with open(json_path, "w") as f:
         json.dump(result, f, indent=2)
