@@ -149,6 +149,29 @@ The protons come from the $\Lambda$ ntuples with the selection above. The moment
 
 The sample `mc_nontruth` uses the same MC ntuples without the truth requirement, and the fit directories of the fits made without truth matching. The input directories and ntuples are set at the top of each script: the pion fits are read from `k_short/bethe_bloch/` and `fits_Ztautau/3prong_mee/` of this repository, the proton fits from the current directory. The directory of the proton fits without truth matching must be set in `PROTON_MC_NONTRUTH_DIR`, as well as `TAU_MC_NONTRUTH_DIR` in `megafit_tau.py`. A script exits at the start if one of the directories does not exist.
 
+### Simulation corrected for the sample length
+
+In the simulation the wire $\mathrm{d}E/\mathrm{d}x$ of tracks near minimum ionisation rises with the sample length, the track length divided by the number of wire samples. The data show no such rise. Protons from $\Lambda$ and pions from $K_S$ with the same $\beta\gamma$ have different sample lengths, so in the simulation they do not lie on one curve. `src/dedx_mc_correction.h` corrects the value of every simulated track. The correction is off by default and is never applied to data. To use it:
+
+```bash
+# 1. in src/: MC ntuples with the additional branches *_dEdx_wires_valueCorr (the stored branches are kept),
+#    from the same input files as the present MC ntuples
+fccanalysis run Lambdappi_example.py -i INPUT.root -o OUTPUT.root -- --dedxCorrected
+fccanalysis run Kspipi_example.py -i INPUT.root -o OUTPUT.root -- --dedxCorrected
+# Then set the MC paths at the top of the scripts below to the new ntuples.
+# 2. in lambda/
+python dEdx_fits_unified.py --sample mc --outdir mc_nontruth_fits_results_corrected --edges data_fits_results/bin_edges.txt --dedx-corrected
+python dEdx_fits_unified.py --sample mc --pdg --outdir mc_truth_fits_results_corrected --edges data_fits_results/bin_edges.txt --dedx-corrected
+# 3. in k_short/bethe_bloch/
+python dEdx_fits_unified.py --sample mc --outdir MC_nontruth_fit_results_corrected --edges data_fit_results/bin_edges.txt --dedx-corrected
+python dEdx_fits_unified.py --sample mc --pdg --outdir MC_truth_fit_results_corrected --edges data_fit_results/bin_edges.txt --dedx-corrected
+# 4. in lambda/ (bethe.py of the K_S analysis takes the same option)
+python bethe.py --outdir bethe_corrected --data-dir data_fits_results --mc-dir mc_nontruth_fits_results_corrected --mc-truth-dir mc_truth_fits_results_corrected --dedx-corrected
+python megafit.py --dedx-corrected     # needs the directory names above, writes to megafit_corrected
+```
+
+The data fits do not change. `bethe.py` records the option in the MC JSON files. `corrections.py` and `corrections_byangle.py` of the $K_S$ analysis take the option too, and stop if it does not match the JSON files in `--ks-dir`. `contamination_study.py` uses it for the fit window of the $\Lambda$ and $K_S$ samples. Give `corrections_byangle.py` and `contamination_study.py` a separate `--outdir`, otherwise they overwrite the uncorrected results. The three-prong $\tau$ ntuples have no corrected branch: do not combine corrected results with them in `megafit_tau.py` or `ks_tau_comp.py`.
+
 ## Consistency requirements
 
 The selection used to compute the bin-mean momenta must be identical to the one of the fits that produced the peak positions, for every species and sample. This applies to the cuts on the vertex and $q_T$, the truth requirements, and for the tau pions the veto cuts. The parameters of `bethe.py` and of the compared JSON files must use the same particle mass and momentum range, which `compare_proton.py` checks.

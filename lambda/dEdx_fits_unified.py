@@ -8,6 +8,7 @@ One script for four configurations:
                         ALPHA_P_END
   mc                  : reads the data bin edges (--edges), no truth selection
   mc --pdg            : reads the data bin edges (--edges), requires |pdg| == 2212
+With --dedx-corrected, the MC runs use the dE/dx corrected for the sample length.
 
 The alpha cut is applied to data only. Only track 1 (the proton leg) is used:
 track 2 is mostly not a proton.
@@ -40,10 +41,15 @@ parser.add_argument("--pdg", action="store_true",
 parser.add_argument("--alpha", action="store_true",
                     help="data only: also require |lam_alpha| < ALPHA_MAX; the bins are read "
                          "from --edges and the fits stop at ALPHA_P_END")
+parser.add_argument("--dedx-corrected", action="store_true",
+                    help="MC only: use the dE/dx corrected for the sample length (branches "
+                         "*_dEdx_wires_valueCorr, written by the producers with --dedxCorrected)")
 args = parser.parse_args()
 
 if args.sample == "data" and args.pdg:
     sys.exit("--pdg is only meaningful for --sample mc")
+if args.sample == "data" and args.dedx_corrected:
+    sys.exit("--dedx-corrected is only meaningful for --sample mc")
 if args.sample == "mc" and args.alpha:
     sys.exit("--alpha is only meaningful for --sample data")
 reads_edges = args.sample == "mc" or args.alpha
@@ -72,6 +78,10 @@ if is_mc != (args.sample == "mc"):
     sys.exit(f"--sample {args.sample} does not match the input file "
              f"(truth branch present: {is_mc})")
 USE_PDG = is_mc and args.pdg
+DEDX = "dEdx_wires_valueCorr" if args.dedx_corrected else "dEdx_wires_value"
+if args.dedx_corrected and f"lam_trk1_{DEDX}" not in columns:
+    sys.exit(f"{INPUT_PATHS['mc']} has no lam_trk1_{DEDX}: run the producer with --dedxCorrected "
+             "and set INPUT_PATHS to its output")
 USE_ALPHA = args.alpha
 TRUE_PDG = 2212            # |pdg| of the fitted particle: proton and antiproton
 print(f"sample = {args.sample}, truth branch = {is_mc}, |pdg| == {TRUE_PDG} required = {USE_PDG}, "
@@ -121,7 +131,7 @@ df = df.Define("radius_sel", selection)
 
 # The same mask is applied to everything that is used. Only track 1 is used.
 df = df.Define("momentum", "lam_trk1_p[radius_sel]")
-df = df.Define("dedx",     "lam_trk1_dEdx_wires_value[radius_sel]")
+df = df.Define("dedx",     f"lam_trk1_{DEDX}[radius_sel]")
 if USE_PDG:
     df = df.Define("mc_pdg", "lam_trk1_truePdg[radius_sel]")
 

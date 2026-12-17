@@ -114,6 +114,8 @@ def load_bethe(path):
     if r["parameter_order"] != PARAMETER_ORDER:
         sys.exit(f"{path}: parameter order {r['parameter_order']} is not {PARAMETER_ORDER}")
     s = r["settings"]
+    if s.get("dedx_corrected"):
+        sys.exit(f"{path}: made with --dedx-corrected, but the three-prong MC has no corrected dE/dx")
     print(f"Read {path}: P = {[round(r['parameters'][n]['value'], 5) for n in PARAMETER_ORDER]}, "
           f"fitted range {s['p_min']}-{s['p_max']} GeV")
     if s["p_min"] > P_CORR_MIN or s["p_max"] < P_CORR_MAX:

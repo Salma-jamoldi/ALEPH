@@ -24,6 +24,8 @@ python dedx_fit_unified.py --sample mc --outdir MC_PDG_DIR --edges DATA_DIR/bin_
 
 The script checks that the input matches `--sample` (MC is identified by the presence of the `ks_trk*_truePdg` branches), refuses `--pdg` on data, and refuses an MC run without `--edges`.
 
+With `--dedx-corrected`, the MC fits use the dE/dx corrected for the sample length. `bethe.py` and the correction scripts take the same option, see "Simulation corrected for the sample length" in `lambda/README.md`.
+
 ## Output
 
 Each run writes the following to its output directory.

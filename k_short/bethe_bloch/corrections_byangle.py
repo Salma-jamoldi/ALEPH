@@ -40,6 +40,9 @@ parser = argparse.ArgumentParser(description=__doc__,
 parser.add_argument("--ks-dir", required=True,
                     help="bethe.py output directory of the K_S pions (data and MC)")
 parser.add_argument("--outdir", default="dedx_ks_by_pair_angle", help="output directory")
+parser.add_argument("--dedx-corrected", action="store_true",
+                    help="MC: use the dE/dx corrected for the sample length; --ks-dir must come from "
+                         "fits made with --dedx-corrected")
 args = parser.parse_args()
 
 OUTPUT_DIR = args.outdir
@@ -98,7 +101,7 @@ def load_bethe(path):
         print(f"  WARNING: the fitted range does not cover {P_EDGES[0]}-{P_EDGES[-1]} GeV; "
               f"the correction is extrapolated there")
     return {"vals": np.array([r["parameters"][n]["value"] for n in PARAMETER_ORDER]),
-            "mass": s["mass_GeV"]}
+            "mass": s["mass_GeV"], "dedx_corrected": s.get("dedx_corrected", False)}
 
 
 def bethe_bloch_np(p, mass, P2, P3, P4, P5):
@@ -109,6 +112,8 @@ def bethe_bloch_np(p, mass, P2, P3, P4, P5):
 
 ks_data = load_bethe(os.path.join(args.ks_dir, KS_DATA_JSON))
 ks_mc = load_bethe(os.path.join(args.ks_dir, KS_MC_JSON))
+if ks_mc["dedx_corrected"] != args.dedx_corrected:
+    sys.exit("--dedx-corrected does not match the MC fits in --ks-dir")
 if abs(ks_data["mass"] - ks_mc["mass"]) > 1e-12:
     sys.exit("the K_S data and MC parametrisations use different masses")
 
@@ -192,8 +197,8 @@ def unit_vector(a, br):
 # Loader: both daughters pooled, each track keeps the pair cos(theta) of its K_S
 # --------------------------------------------------------------------------
 def load_ks_pions(path, is_mc, dirs):
-    branches = ["ks_trk1_p", "ks_trk2_p",
-                "ks_trk1_dEdx_wires_value", "ks_trk2_dEdx_wires_value",
+    dedx = "dEdx_wires_valueCorr" if is_mc and args.dedx_corrected else "dEdx_wires_value"
+    branches = ["ks_trk1_p", "ks_trk2_p", f"ks_trk1_{dedx}", f"ks_trk2_{dedx}",
                 "ks_vx", "ks_vy", "ks_vz", "ks_qt"]
     branches += list(dirs[1]) + list(dirs[2])
     use_truth = is_mc and MC_REQUIRE_TRUTH_PION
@@ -212,11 +217,11 @@ def load_ks_pions(path, is_mc, dirs):
     p_all, d_all, c_all = [], [], []
     for k in (1, 2):
         # selection on the track that is drawn; the partner is only used for the angle
-        sel = cand & (a[f"ks_trk{k}_dEdx_wires_value"] > 0)
+        sel = cand & (a[f"ks_trk{k}_{dedx}"] > 0)
         if use_truth:
             sel = sel & (abs(a[f"ks_trk{k}_truePdg"]) == 211)
         p_all.append(ak.to_numpy(ak.flatten(a[f"ks_trk{k}_p"][sel], axis=None)).astype(np.float64))
-        d_all.append(ak.to_numpy(ak.flatten(a[f"ks_trk{k}_dEdx_wires_value"][sel], axis=None)).astype(np.float64))
+        d_all.append(ak.to_numpy(ak.flatten(a[f"ks_trk{k}_{dedx}"][sel], axis=None)).astype(np.float64))
         c_all.append(ak.to_numpy(ak.flatten(cos_pair[sel], axis=None)).astype(np.float64))
     return np.concatenate(p_all), np.concatenate(d_all), np.concatenate(c_all)
 

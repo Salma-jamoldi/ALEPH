@@ -39,6 +39,9 @@ parser.add_argument("--data-dir", default=None, help="fit output directory of th
 parser.add_argument("--mc-dir", default=None, help="fit output directory of the MC run")
 parser.add_argument("--mc-truth-dir", default=None,
                     help="fit output directory of the MC run with --pdg")
+parser.add_argument("--dedx-corrected", action="store_true",
+                    help="the MC fits were made with --dedx-corrected; recorded in the JSON files "
+                         "(the correction does not change the bin-mean momenta)")
 args = parser.parse_args()
 
 # --------------------------------------------------------------------------
@@ -348,6 +351,8 @@ def fit_configuration(name, cfg):
         "points": [{"p_low": p_lows[k], "p_high": bins[p_lows[k]], "p_mean": p_vals[k],
                     "dedx": mean_vals[k], "dedx_err": mean_errs[k]} for k in range(n_points)],
     }
+    if args.dedx_corrected and cfg["path"] == INPUT_PATHS["mc"]:
+        result["settings"]["dedx_corrected"] = True
     json_path = os.path.join(args.outdir, f"bethe_bloch_{name}.json")
     with open(json_path, "w") as f:
         json.dump(result, f, indent=2)

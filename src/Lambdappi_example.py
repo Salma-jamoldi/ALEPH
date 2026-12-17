@@ -60,12 +60,16 @@ class Analysis():
         parser.add_argument('--noRunList', action='store_true')
         parser.add_argument('--beamspotJson', default=os.environ.get("ALEPH_BEAMSPOT_JSON", BEAMSPOT_JSON))
         parser.add_argument('--includeLoose', action='store_true')
+        parser.add_argument('--dedxCorrected', action='store_true')
         self.ana_args, unknown = parser.parse_known_args(cmdline_args['remaining'])
         if unknown:
             print(f"----> ERROR: unrecognised arguments: {' '.join(unknown)}")
             sys.exit(1)
         if not self.ana_args.doData and (self.ana_args.excludeRuns or self.ana_args.noRunList):
             print("----> ERROR: --excludeRuns and --noRunList apply to data only (--doData).")
+            sys.exit(1)
+        if self.ana_args.doData and self.ana_args.dedxCorrected:
+            print("----> ERROR: --dedxCorrected applies to simulation only.")
             sys.exit(1)
         if self.ana_args.doData and self.ana_args.MCflavour is not None:
             print("----> WARNING: --MCflavour defined with --doData, will be ignored.")
@@ -76,7 +80,7 @@ class Analysis():
         if not cmdline_args.get('input') and not cmdline_args.get('input_file_list'):
             sys.exit("Lambdappi_example.py: give the input file(s) with -i and the output file with -o")
         self.n_threads = 16
-        self.include_paths = ["aleph_units.h", "analyzer.h", "analyzer_pvnew.h", "analyzer_truth.h", "analyzer_trkaux.h", "analyzer_v0new.h", "analyzer_alephvars.h"]
+        self.include_paths = ["aleph_units.h", "analyzer.h", "analyzer_pvnew.h", "analyzer_truth.h", "analyzer_trkaux.h", "analyzer_v0new.h", "analyzer_alephvars.h", "dedx_mc_correction.h"]
 
     def analyzers(self, df):
         have = set(str(c) for c in df.GetColumnNames())
@@ -195,6 +199,10 @@ class Analysis():
         for name, coll, npar, empty_ok in dets:
             df = df.Define(f"trkDedx_{name}", f'{AV}::trackDedx({coll}, _{coll}_parameters, Tracks.size(), '
                                               f'{AV}::{npar}, "{coll}", {empty_ok})')
+        # simulation only: wire dE/dx corrected for the sample length (dedx_mc_correction.h)
+        if self.ana_args.dedxCorrected:
+            df = df.Define("trkDedxWiresCorr", "FCCAnalyses::AlephDedxMc::correctedWires(trkDedx_wires.value, "
+                                               "trkDedx_wires.nSamples, trkDedx_wires.trackLength, Tracks, _Tracks_trackStates)")
         if not self.ana_args.doData:
             df = df.Define("trkBestMatch", f"{AV}::trackBestMatchTruth(Tracks.size(), dEdxWiresQDEDXMPID.empty(), "
                                            "_dEdxWiresQDEDXMMCLink_from, _dEdxWiresQDEDXMMCLink_to, MCParticles, "
@@ -211,6 +219,9 @@ class Analysis():
                 for k, h in enumerate(DEDX_HYPOS):
                     self.aleph_branches.append(f"lam_{t}_dEdx_{name}_pull_{h}")
                     df = df.Define(self.aleph_branches[-1], f"ROOT::VecOps::Take(trkDedx_{name}.pull[{k}], _lam_{t}_take, {AV}::kNotAvailable)")
+            if self.ana_args.dedxCorrected:
+                self.aleph_branches.append(f"lam_{t}_dEdx_wires_valueCorr")
+                df = df.Define(self.aleph_branches[-1], f"ROOT::VecOps::Take(trkDedxWiresCorr, _lam_{t}_take, {AV}::kNotAvailable)")
             if not self.ana_args.doData:
                 for b, m in (("truePdg", "pdg"), ("trueMotherPdg", "motherPdg")):
                     self.aleph_branches.append(f"lam_{t}_{b}")
