@@ -8,7 +8,7 @@
 
 **Momentum binning.** The bin edges are defined by the data. From 0.4 to 5 GeV, each bin contains $10^4$ candidates (the last dynamic bin absorbs the remainder), and from 5 to 20 GeV the bins have a fixed width of 1 GeV. The data run writes the edges to `bin_edges.txt`, and every MC run reads them from this file. All samples therefore share exactly the same binning, although the per-bin statistics in MC differ from $10^4$.
 
-**Fit window.** In each bin, the window is centred on the mean dE/dx of the candidates in that bin, with a half-width of 0.15. The centre is defined identically for all samples.
+**Fit window.** In each bin, the window is centred on the median dE/dx of the candidates in that bin, with a half-width of 0.15. The centre is defined identically for all samples.
 
 **Fit.** The dE/dx values inside the window are fitted with an unbinned extended Gaussian (RooFit), with free mean, width and yield. The mean starts at the maximum of a 25-bin histogram of the window, and the width starts at 0.06 within $[0.01, 0.15]$. The likelihood is offset for numerical stability. A $\chi^2/\mathrm{ndf}$ is computed on 25 display bins and shown with the pull distribution, which is for visual inspection only and does not enter the fit. A bin is skipped if it contains fewer than 30 candidates, or fewer than 30 inside the window.
 
@@ -37,7 +37,7 @@ Each run writes the following to its output directory.
 
 ## Notes
 
-The dE/dx distribution is right-skewed, so the mean lies above the peak and the window is not symmetric about the core. This affects data and MC in the same way, but it can make the fitted mean sensitive to the window width. The binning parameters, window half-widths and minimum entries are set in the configuration block of the script.
+The dE/dx distribution is right-skewed, so the median lies slightly above the peak and the window is not exactly symmetric about the core. This affects data and MC in the same way, but it can make the fitted mean sensitive to the window width. The binning parameters, window half-widths and minimum entries are set in the configuration block of the script.
 
 # Bethe-Bloch parametrisation of the fitted dE/dx
 
@@ -47,7 +47,7 @@ The dE/dx distribution is right-skewed, so the mean lies above the peak and the 
 
 **Input.** For each configuration the script reads `fit_parameters.txt` and `bin_edges.txt` from the output directory of the corresponding dE/dx fit. The fitted quantity is the first entry of each line of `fit_parameters.txt`, the Gaussian mean, with its fit uncertainty. Bins that appear in `fit_parameters.txt` but not in `bin_edges.txt`, and bins with a non-positive uncertainty, are dropped.
 
-**Abscissa.** Each point is placed at the mean momentum of the candidates that entered the dE/dx fit of that bin, not at the geometric bin centre. This mean is computed from the ntuple with the selection of the dE/dx fits (decay radius $< 30$, `ks_vz` $< 100$, $q_\mathrm{T} > 0.11$, dE/dx $> 0$ for each daughter, and $|\text{pdg}| = 211$ for `mc_truth`). The two daughters are pooled. These cuts must stay identical to those of `dedx_fit_unified.py`.
+**Abscissa.** Each point is placed at the mean momentum of the candidates that entered the dE/dx fit of that bin, not at the geometric bin centre. This mean is computed from the ntuple with the selection of the dE/dx fits (decay radius $< 30$, `|ks_vz|` $< 100$, $q_\mathrm{T} > 0.11$, dE/dx $> 0$ for each daughter, and $|\text{pdg}| = 211$ for `mc_truth`). The two daughters are pooled. These cuts must stay identical to those of `dedx_fit_unified.py`.
 
 **Model.** The mean dE/dx is described as a function of $\beta\gamma = p/m$, with the mass $m$ fixed to the pion mass:
 
@@ -111,7 +111,7 @@ The correlation between parameters is typically large, so differences in individ
 
 # Comparison of the Bethe-Bloch results
 
-`compare.py` compares the Bethe-Bloch fits produced by `bethe.py` for the three configurations `data`, `mc_truth` (MC with truth-matched pions) and `mc` (MC without truth matching). It makes two comparisons: MC truth over data, which quantifies the data and simulation agreement of the dE/dx response, and MC without truth over MC truth, which quantifies the effect of the truth-matching requirement.
+`compare.py` compares the Bethe-Bloch fits produced by `bethe.py` for the three configurations `data`, `mc_truth` (MC with truth-matched pions) and `mc` (MC without truth matching). It makes three comparisons: MC without truth matching over data, which quantifies the data and simulation agreement of the dE/dx response with the same selection in both, MC truth over data, and MC without truth over MC truth, which quantifies the effect of the truth-matching requirement.
 
 ## Method
 
@@ -139,10 +139,11 @@ python compare.py --bb-dir BB_DIR --outdir CMP_DIR
 
 | File | Content |
 |---|---|
+| `compare_mc_over_data.pdf` | MC without truth matching and data: points, curves and bands, with the ratio MC / data beneath |
 | `compare_mc_truth_over_data.pdf` | MC (truth) and data: points, curves and bands, with the ratio MC / data beneath |
 | `compare_mc_over_mc_truth.pdf` | MC without and with truth matching: points, curves and bands, with the ratio no truth / truth beneath |
 
-The upper pad shows the fitted $\langle \mathrm{d}E/\mathrm{d}x \rangle$ against momentum on a logarithmic axis. The lower pad shows the ratio of the curves as a line with its band, and the ratio of the points with their uncertainties, around unity. Each sample has the same colour in both plots: data in blue, MC with truth matching in pink and MC without it in green.
+The upper pad shows the fitted $\langle \mathrm{d}E/\mathrm{d}x \rangle$ against momentum on a logarithmic axis. The lower pad shows the ratio of the curves as a line with its band, and the ratio of the points with their uncertainties, around unity. Each sample has the same colour in all plots: data in blue, MC with truth matching in pink and MC without it in green.
 
 The script also prints, for a few momenta, the difference between the two central curves, the combined $1\sigma$ of the two bands, and their ratio. This gives a quick numerical measure of the significance of the difference as a function of momentum.
 
@@ -165,7 +166,7 @@ $$
 w(p) = \frac{\mathrm{BB}_\mathrm{data}(p)}{\mathrm{BB}_\mathrm{MC}(p)},
 $$
 
-evaluated at the momentum $p$ of the pion, where $\mathrm{BB}_\mathrm{data}$ and $\mathrm{BB}_\mathrm{MC}$ are the ALEPH-style Bethe-Bloch parametrisations of the $K_S$ pions in data and in truth-matched MC,
+evaluated at the momentum $p$ of the pion, where $\mathrm{BB}_\mathrm{data}$ and $\mathrm{BB}_\mathrm{MC}$ are the ALEPH-style Bethe-Bloch parametrisations of the $K_S$ pions in data and in MC selected like the data,
 
 $$
 \langle \mathrm{d}E/\mathrm{d}x \rangle (\beta\gamma) = \frac{1}{\beta^{P_4}} \left[ P_2 - \beta^{P_4} - \ln\!\left( P_3 + \frac{1}{(\beta\gamma)^{P_5}} \right) \right], \qquad \beta\gamma = \frac{p}{m}.
@@ -176,7 +177,7 @@ The factor multiplies the $\mathrm{d}E/\mathrm{d}x$ of each pion and is not a hi
 | File | Content |
 |---|---|
 | `bethe_bloch_data.json` | $K_S$ pions in data |
-| `bethe_bloch_mc_truth.json` | $K_S$ pions in truth-matched MC |
+| `bethe_bloch_mc.json` | $K_S$ pions in MC, without truth matching |
 
 The particle mass is taken from the JSON files and must be the same in both. Each script warns if the fitted momentum range of the parametrisations does not cover the momentum range of the correction, in which case the correction is an extrapolation. The uncertainty of the parametrisations is not propagated, so the correction is applied with its central values only.
 
@@ -190,7 +191,8 @@ The selection is the one of the $K_S$ $\mathrm{d}E/\mathrm{d}x$ fits, and the tw
 | $\lvert v_z \rvert$ | $< 100$ |
 | $q_T$ | $> 0.11$ |
 | $\mathrm{d}E/\mathrm{d}x$ | $> 0$ |
-| MC only | $\lvert\mathrm{pdg}\rvert = 211$ |
+
+The MC is selected like the data; `MC_REQUIRE_TRUTH_PION` adds $\lvert\mathrm{pdg}\rvert = 211$.
 
 ## Figures of merit
 

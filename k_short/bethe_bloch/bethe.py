@@ -77,7 +77,7 @@ P_MAX = 20.0
 # identical to them, otherwise the bin-mean momenta describe different
 # candidates from those that were fitted.
 LXY_MAX = 30.0     # transverse decay radius upper bound
-VZ_MAX = 100.0     # ks_vz < VZ_MAX (no absolute value, as in the dE/dx fits)
+VZ_MAX = 100.0     # |ks_vz| upper bound
 QT_MIN = 0.11      # Armenteros qT cut
 
 EPS = 1e-9
@@ -150,7 +150,7 @@ def compute_bin_mean_momentum(path, bins, use_truth):
     """Returns {p_low: mean momentum of the candidates entering the dE/dx fit of
     the bin [p_low, p_high)}, for bins = {p_low: p_high}. For both daughters:
 
-        Lxy < LXY_MAX, ks_vz < VZ_MAX, qT > QT_MIN, dE/dx > 0
+        Lxy < LXY_MAX, |ks_vz| < VZ_MAX, qT > QT_MIN, dE/dx > 0
         (and |pdg| == 211 if use_truth)
 
     The two daughters are pooled before averaging. A bin with no entries falls

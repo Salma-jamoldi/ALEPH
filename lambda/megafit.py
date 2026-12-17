@@ -56,9 +56,11 @@ def species(name, mass, fit_dir, ntuple, pdg, pfx, truth, vtx="lam", qt_min=0.05
                 require_mother=require_mother, mother_pdg=mother_pdg)
 
 
-PION_MC_DIR = "/afs/cern.ch/work/s/sjamoldi/private/ALEPH/ntuple-production/k_short/bethe_bloch/MC_truth_fit_results"
-PION_MC_NONTRUTH_DIR = "/afs/cern.ch/work/s/sjamoldi/private/ALEPH/ntuple-production/k_short/bethe_bloch/MC_nontruth_fit_results"
-PION_DATA_DIR = "/afs/cern.ch/work/s/sjamoldi/private/ALEPH/ntuple-production/k_short/bethe_bloch/data_fit_results"
+# Fit directories of the K_S pions, in this repository
+KS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "k_short", "bethe_bloch")
+PION_MC_DIR = os.path.join(KS_DIR, "MC_truth_fit_results")
+PION_MC_NONTRUTH_DIR = os.path.join(KS_DIR, "MC_nontruth_fit_results")
+PION_DATA_DIR = os.path.join(KS_DIR, "data_fit_results")
 
 # Fit directory of the protons from the Lambda in the MC without truth matching.
 # SET THIS to the directory of that fit (the name below is a guess made by analogy
@@ -70,7 +72,7 @@ SAMPLES = [
          species=[
              species("proton", 0.93827, "mc_truth_fits_results",
                      "/eos/user/s/sjamoldi/lambda/mc/mc.root", 2212, "lam_trk1", True,
-                     vtx="lam", qt_min=0.05, lxy_max=30.0, vz_max=100.0, vz_abs=False),
+                     vtx="lam", qt_min=0.05, lxy_max=30.0, vz_max=100.0, vz_abs=True),
              species("pion", 0.13957, PION_MC_DIR,
                      "/eos/user/s/sjamoldi/k_short/mc/combined.root", 211,
                      ["ks_trk1", "ks_trk2"], True,          # use "ks_trk1" alone if only track 1 was fitted
@@ -81,7 +83,7 @@ SAMPLES = [
          species=[
              species("proton", 0.93827, PROTON_MC_NONTRUTH_DIR,
                      "/eos/user/s/sjamoldi/lambda/mc/mc.root", 2212, "lam_trk1", False,
-                     vtx="lam", qt_min=0.05, lxy_max=30.0, vz_max=100.0, vz_abs=False),
+                     vtx="lam", qt_min=0.05, lxy_max=30.0, vz_max=100.0, vz_abs=True),
              species("pion", 0.13957, PION_MC_NONTRUTH_DIR,
                      "/eos/user/s/sjamoldi/k_short/mc/combined.root", 211,
                      ["ks_trk1", "ks_trk2"], False,
@@ -92,7 +94,7 @@ SAMPLES = [
          species=[
              species("proton", 0.93827, "data_fits_results",
                      "/eos/user/s/sjamoldi/lambda/data/data.root", 2212, "lam_trk1", False,
-                     vtx="lam", qt_min=0.05, lxy_max=30.0, vz_max=100.0, vz_abs=False),
+                     vtx="lam", qt_min=0.05, lxy_max=30.0, vz_max=100.0, vz_abs=True),
              species("pion", 0.13957, PION_DATA_DIR,
                      "/eos/user/s/sjamoldi/k_short/data/data.root", 211,
                      ["ks_trk1", "ks_trk2"], False,

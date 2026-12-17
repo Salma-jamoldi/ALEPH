@@ -627,6 +627,9 @@ get_track_chi2_o_ndf(const ROOT::VecOps::RVec<edm4hep::TrackData>& tracks_in){
 struct SelectedTracks {
   ROOT::VecOps::RVec<edm4hep::TrackData>  tracks;
   ROOT::VecOps::RVec<edm4hep::TrackState> trackStates;
+  // index of each kept entry in the ORIGINAL Tracks collection; filled by the
+  // select_tracks_baseline with a TPC-hit cut and select_tracks_impactparameters_bs
+  ROOT::VecOps::RVec<int>                 origIdx;
 };
 
 
@@ -685,6 +688,103 @@ select_tracks_baseline(const ROOT::VecOps::RVec<edm4hep::TrackData>& tracks_in,
   return selected_tracks_and_states;
 }
 
+// ---- track selection of the V0 producers (Kspipi_example.py, Lambdappi_example.py)
+constexpr int kTrackMinTPCHits = 4;
+constexpr double kTrackMaxAbsZ0 = 50.;  // cm
+
+/// True if the 5x5 perigee block (d0, phi, omega, z0, tanLambda) of a lower-triangular packed covariance is finite and positive definite.
+template <typename Cov>
+bool perigeeCovPositiveDefinite(const Cov& cov) {
+  double L[5][5] = {};
+  for (int i = 0; i < 5; ++i) {
+    for (int j = 0; j <= i; ++j) {
+      const double a = cov[i * (i + 1) / 2 + j];
+      if (!std::isfinite(a)) return false;
+      double s = a;
+      for (int k = 0; k < j; ++k) s -= L[i][k] * L[j][k];
+      if (i == j) {
+        if (!(s > 0.)) return false;
+        L[i][i] = std::sqrt(s);
+      } else {
+        L[i][j] = s / L[j][j];
+      }
+    }
+  }
+  return true;
+}
+
+/// Base track selection: chi2/ndf <= 10, finite track-state parameters, a finite positive-definite perigee covariance, at least `min_tpc_hits` TPC hits and |z0| <= `max_abs_z0`.
+SelectedTracks
+select_tracks_baseline(const ROOT::VecOps::RVec<edm4hep::TrackData>& tracks_in,
+              const ROOT::VecOps::RVec<edm4hep::TrackState>& trackstates_in,
+              const ROOT::VecOps::RVec<int>& subdetectorHitNumbers,
+              int min_tpc_hits,
+              double max_abs_z0) {
+  
+  SelectedTracks selected_tracks_and_states;
+
+  // ROOT::VecOps::RVec<edm4hep::TrackData> tracks_out;
+
+  for (size_t track_index = 0; track_index < tracks_in.size(); ++track_index) {
+
+    const auto &track = tracks_in[track_index];
+
+    // track chi2 selection needs to use track object itself 
+    if (track.ndf == 0){
+      continue;
+    }
+    if (track.chi2 / track.ndf > 10.){
+      continue;
+    }
+
+    // TPC hits = component 2 of subdetectorHitNumbers
+    const size_t tpc_index = track.subdetectorHitNumbers_begin + 2;
+    const int n_tpc_hits = (tpc_index < track.subdetectorHitNumbers_end &&
+                            tpc_index < subdetectorHitNumbers.size())
+                               ? subdetectorHitNumbers[tpc_index] : 0;
+    if (n_tpc_hits < min_tpc_hits){
+      continue;
+    }
+
+    // now we need to get the track state to check the other variables:
+    auto n_trackstates = track.trackStates_end - track.trackStates_begin;
+    // std::cout << n_trackstates << std::endl;
+
+    if (n_trackstates != 1) {
+      throw std::runtime_error("Error in track selection: Expected exactly one TrackState per Track");
+    }
+
+    // assert(n_trackstates == 1 && "Error in track selection: Expected exactly one TrackState per Track");
+    
+    for (unsigned int track_state_index = track.trackStates_begin; track_state_index < track.trackStates_end; ++track_state_index) {
+
+      const auto& trackstate = trackstates_in[track_state_index];
+
+      // Reminder covMatrix convention: https://bib-pubdb1.desy.de/record/81214/files/LC-DET-2006-004%5B1%5D.pdf, sec 5
+      if (!perigeeCovPositiveDefinite(trackstate.covMatrix)) {
+        continue;
+      }
+      // later stages find a selected state again by comparing these fields by value, which fails for a NaN
+      if (!std::isfinite(trackstate.D0) || !std::isfinite(trackstate.phi) || !std::isfinite(trackstate.omega) ||
+          !std::isfinite(trackstate.tanLambda) || !std::isfinite(trackstate.time) ||
+          !std::isfinite(trackstate.referencePoint.x) || !std::isfinite(trackstate.referencePoint.y) ||
+          !std::isfinite(trackstate.referencePoint.z)) {
+        continue;
+      }
+      if (!std::isfinite(trackstate.Z0) || std::abs(trackstate.Z0) > max_abs_z0) {
+        continue;
+      }
+      
+      // track and state are stored together so that the two vectors stay index-aligned
+      selected_tracks_and_states.trackStates.push_back(trackstate);
+      selected_tracks_and_states.tracks.push_back(track);
+      selected_tracks_and_states.origIdx.push_back(int(track_index));
+    }
+
+  }
+  return selected_tracks_and_states;
+}
+
 //for selecting tracks compatible with primary vertex
 SelectedTracks
 select_tracks_impactparameters(const SelectedTracks& input,
@@ -708,6 +808,41 @@ select_tracks_impactparameters(const SelectedTracks& input,
     return selected;
 }
 
+
+
+// same window, |D0| and |Z0| referenced to the beamspot b [cm]; raw states: d0 = -D0*n, dphi/ds = +omega
+SelectedTracks
+select_tracks_impactparameters_bs(const SelectedTracks& input,
+                                  float d0_upper_bound,
+                                  float z0_upper_bound,
+                                  float bsx,
+                                  float bsy,
+                                  float bsz)
+{
+    SelectedTracks selected;
+
+    for (size_t i = 0; i < input.tracks.size(); ++i) {
+
+        const auto& track = input.tracks[i];
+        const auto& state = input.trackStates[i];
+
+        const double cphi = std::cos(state.phi);
+        const double sphi = std::sin(state.phi);
+
+        const double s   = bsx * cphi + bsy * sphi;
+        const double d0p = state.D0 - bsx * sphi + bsy * cphi - 0.5 * state.omega * s * s;
+        const double z0p = state.Z0 - bsz + state.tanLambda * s;
+
+        if (std::abs(d0p) > d0_upper_bound) continue;
+        if (std::abs(z0p) > z0_upper_bound) continue;
+
+        selected.tracks.push_back(track);
+        selected.trackStates.push_back(state);
+        selected.origIdx.push_back(input.origIdx[i]);
+    }
+
+    return selected;
+}
 
 
 // --------------------------------------
@@ -809,6 +944,127 @@ get_isType(const rv::RVec<FCCAnalysesJetConstituentsData>& jcs, float type) {
 
     return out;
 }
+
+// Energy-flow type codes (ParticleID.type) of photons and neutral hadrons.
+constexpr int kPFPhoton = 4;
+constexpr int kPFNeutralHad = 5;
+
+// Energy-flow photons and neutral hadrons below this energy are left out of the
+// analysis particles (jets, visible energy, thrust) [GeV].
+constexpr double kNeutralMinE = 1.;
+
+// Highest energy-flow type kept (0 charged hadron, 1 electron, 2 muon, 3 V0 track,
+// 4 photon, 5 neutral hadron); 6 (HCAL object, absent from the files), 7 (LCAL) and
+// 8 (SiCAL) are left out: the luminosity-calorimeter objects are poorly simulated and
+// noisy in some data runs.
+constexpr int kPFMaxAnalysisType = 5;
+
+// Filtered copy of a particle collection: the kept particles in their source order, with
+// the relations the V0 producers read rebuilt for the new indices. The source is not modified.
+struct ParticleSubset {
+  // particles[i].tracks_begin/end index `tracks`; cluster and daughter ranges are emptied (not carried over)
+  rv::RVec<edm4hep::ReconstructedParticleData> particles;
+  rv::RVec<int> tracks;                   // particle -> track relation: Tracks indices
+  rv::RVec<edm4hep::ParticleIDData> pid;  // pid[i] is the ParticleID of particles[i] (parameters range empty)
+  rv::RVec<int> sourceIdx;                // new -> old: source index of every kept particle
+  rv::RVec<int> recoIdx;                  // RecoParticles index of every kept particle
+};
+
+namespace detail {
+template <typename Keep>
+ParticleSubset filterParticles(const rv::RVec<edm4hep::ReconstructedParticleData> &particles,
+                               const rv::RVec<int> &tracks,
+                               const rv::RVec<edm4hep::ParticleIDData> &pid,
+                               const rv::RVec<int> &pidParticle,
+                               const rv::RVec<int> &recoIdx, const Keep &keep) {
+  const int n = static_cast<int>(particles.size());
+  if (pid.size() != pidParticle.size())
+    throw std::runtime_error("filterParticles: ParticleID and its particle relation differ in size");
+  // ParticleID entry of every particle, through the ParticleID -> particle relation;
+  // an entry whose relation is unset (negative index) belongs to no particle and is skipped
+  rv::RVec<int> pidOf(n, -1);
+  for (size_t k = 0; k < pidParticle.size(); ++k) {
+    const int i = pidParticle[k];
+    if (i < 0) continue;
+    if (i >= n)
+      throw std::runtime_error("filterParticles: ParticleID -> particle relation entry out of range");
+    if (pidOf[i] >= 0)
+      throw std::runtime_error("filterParticles: two ParticleID entries for one particle");
+    pidOf[i] = static_cast<int>(k);
+  }
+  // a particle without ParticleID (no energy-flow type) is corrupt input: fail loudly
+  ParticleSubset out;
+  for (int i = 0; i < n; ++i) {
+    if (pidOf[i] < 0)
+      throw std::runtime_error("filterParticles: particle without ParticleID");
+    if (keep(particles[i], pid[pidOf[i]])) {
+      out.sourceIdx.push_back(i);
+    }
+  }
+  // kept particles, each with its ParticleID and its own range of the re-packed track relation
+  for (int i : out.sourceIdx) {
+    edm4hep::ReconstructedParticleData p = particles[i];
+    const unsigned int begin = out.tracks.size();
+    for (unsigned int s = p.tracks_begin; s < p.tracks_end; ++s) {
+      if (s >= tracks.size())
+        throw std::runtime_error("filterParticles: particle -> track relation entry out of range");
+      out.tracks.push_back(tracks[s]);
+    }
+    p.tracks_begin = begin;
+    p.tracks_end = out.tracks.size();
+    p.clusters_begin = p.clusters_end = 0;
+    p.particles_begin = p.particles_end = 0;
+    out.particles.push_back(p);
+    edm4hep::ParticleIDData id = pid[pidOf[i]];
+    id.parameters_begin = id.parameters_end = 0;
+    out.pid.push_back(id);
+    out.recoIdx.push_back(recoIdx[i]);
+  }
+  return out;
+}
+
+inline rv::RVec<int> identityIndices(size_t n) {
+  rv::RVec<int> idx(n);
+  for (size_t i = 0; i < n; ++i) idx[i] = static_cast<int>(i);
+  return idx;
+}
+}  // namespace detail
+
+// The particles of a file collection for which keep(particle, its ParticleID) is true;
+// tracks = the particle -> track relation (indices), pidParticle = the ParticleID -> particle relation.
+template <typename Keep>
+ParticleSubset filterParticles(const rv::RVec<edm4hep::ReconstructedParticleData> &particles,
+                               const rv::RVec<int> &tracks,
+                               const rv::RVec<edm4hep::ParticleIDData> &pid,
+                               const rv::RVec<int> &pidParticle, const Keep &keep) {
+  return detail::filterParticles(particles, tracks, pid, pidParticle,
+                                 detail::identityIndices(particles.size()), keep);
+}
+
+// The same applied to a filtered collection.
+template <typename Keep>
+ParticleSubset filterParticles(const ParticleSubset &src, const Keep &keep) {
+  return detail::filterParticles(src.particles, src.tracks, src.pid,
+                                 detail::identityIndices(src.pid.size()), src.recoIdx, keep);
+}
+
+// Selection of RecoParticlesNoLumiCal: energy-flow type 0 to kPFMaxAnalysisType.
+struct isAnalysisType {
+  bool operator()(const edm4hep::ReconstructedParticleData &,
+                  const edm4hep::ParticleIDData &pid) const {
+    return pid.type >= 0 && pid.type <= kPFMaxAnalysisType;
+  }
+};
+
+// Selection of AnalysisParticles: not a photon or neutral hadron with energy below eMin [GeV].
+struct notSoftNeutral {
+  double eMin;
+  explicit notSoftNeutral(double e) : eMin(e) {}
+  bool operator()(const edm4hep::ReconstructedParticleData &p,
+                  const edm4hep::ParticleIDData &pid) const {
+    return !((pid.type == kPFPhoton || pid.type == kPFNeutralHad) && p.energy < eMin);
+  }
+};
 
 struct build_constituents_Types {
     rv::RVec<FCCAnalysesJetConstituentsData>

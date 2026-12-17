@@ -5,6 +5,7 @@ data_alpha and produces one plot per comparison, each with the fitted points and
 curves (with 1 sigma bands) in the main pad and, beneath, the ratio of the curves
 (with its band) and the ratio of the fitted points:
 
+  mc / data            : MC selected like the data (no truth matching) over data
   mc_truth / data      : MC with truth-matched protons over data
   mc / mc_truth        : MC without truth matching over MC with truth matching
   data_alpha / data    : data with the |alpha| cut over data without it
@@ -13,9 +14,9 @@ The two samples of a comparison are treated as independent, also where they are
 not (the two MC samples, and the alpha-cut data, which are subsets of the other
 sample), so the uncertainties on the ratios are overestimated in those cases.
 Bands are the 16th to 84th percentiles of toy curves drawn from the fitted
-parameters and their full covariance matrix. The curves are drawn over the whole
-x axis, or only over the momentum range that was fitted if
-CURVES_OVER_FULL_RANGE is False (the alpha-cut fits stop at about 8 GeV). The
+parameters and their full covariance matrix. The curves are drawn only over
+the momentum range that was fitted (the alpha-cut fits stop at about 8 GeV), or
+over the whole x axis if CURVES_OVER_FULL_RANGE is True. The
 y-axis ranges are set automatically from the content of each plot, unless they
 are given in Y_RANGE / RATIO_RANGES.
 
@@ -56,6 +57,8 @@ LABELS = {
 
 # numerator / denominator of each comparison
 COMPARISONS = [
+    dict(tag="mc_over_data", num="mc", den="data",
+         ratio_title="MC / data"),
     dict(tag="mc_truth_over_data", num="mc_truth", den="data",
          ratio_title="MC (truth) / data"),
     dict(tag="mc_over_mc_truth", num="mc", den="mc_truth",
@@ -64,7 +67,7 @@ COMPARISONS = [
          ratio_title="#alpha cut / no cut"),
 ]
 
-CURVES_OVER_FULL_RANGE = True   # True: curves and bands span the whole x axis (they extend
+CURVES_OVER_FULL_RANGE = False  # True: curves and bands span the whole x axis (they extend
                                 # beyond the fitted points); False: only the fitted range
 Y_RANGE = (0.9, 4.5)             # (low, high) for the main pad, or None for automatic
 RATIO_RANGES = {}          # {tag: (low, high)} to override the automatic ratio range

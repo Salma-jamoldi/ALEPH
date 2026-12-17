@@ -7,11 +7,11 @@ every MC candidate has its dE/dx multiplied by
     w(p) = BB_data(p) / BB_MC(p),
 
 evaluated at the candidate's own momentum, where BB_data and BB_MC are the
-Bethe-Bloch parametrisations of the K_S pions in data and in truth-matched MC.
+Bethe-Bloch parametrisations of the K_S pions in data and in MC selected like the data.
 Both are read (central values) from the JSON files written by bethe.py:
 
     <ks-dir>/bethe_bloch_data.json        K_S, data
-    <ks-dir>/bethe_bloch_mc_truth.json    K_S, truth-matched MC
+    <ks-dir>/bethe_bloch_mc.json          K_S, MC without truth matching
 
 In every momentum bin the normalised dE/dx distributions of data, raw MC and
 corrected MC are drawn, with the MC/data ratios underneath. For raw and corrected
@@ -35,8 +35,8 @@ Three momentum binnings are run in one go, each in its own subdirectory:
          m_ll veto; dE/dx > 0
   flag : at least one track; dE/dx > 0 and pfcand3_isChargedHad == 1
          (no conversion veto)
-In MC, |pdg| == 211 is required (MC_REQUIRE_TRUTH_PION), and optionally
-jet3_same_vertex == 1 (MC_REQUIRE_SAME_VERTEX).
+The MC is selected like the data. Optionally, |pdg| == 211 (MC_REQUIRE_TRUTH_PION)
+and jet3_same_vertex == 1 (MC_REQUIRE_SAME_VERTEX) are required in MC.
 
 Usage
   python correction.py --ks-dir KS_BB_DIR --outdir OUT_DIR --selection veto
@@ -59,7 +59,7 @@ ROOT.gROOT.SetBatch(True)
 parser = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("--ks-dir", required=True,
-                    help="bethe.py output directory of the K_S pions (data and truth-matched MC)")
+                    help="bethe.py output directory of the K_S pions (data and MC)")
 parser.add_argument("--outdir", required=True, help="output directory (free choice)")
 parser.add_argument("--selection", choices=["veto", "flag"], default="veto",
                     help="3-prong selection (default: veto)")
@@ -72,14 +72,15 @@ args = parser.parse_args()
 # --------------------------------------------------------------------------
 TREE_NAME = "events"
 KS_DATA_JSON = "bethe_bloch_data.json"
-KS_MC_JSON = "bethe_bloch_mc_truth.json"
+# The data cannot be truth-matched, so the MC is not either
+MC_REQUIRE_TRUTH_PION = False
+KS_MC_JSON = "bethe_bloch_mc_truth.json" if MC_REQUIRE_TRUTH_PION else "bethe_bloch_mc.json"
 PARAMETER_ORDER = ["P2", "P3", "P4", "P5"]
 
 # m_ll cuts on the higher- and lower-chi2 pair (selection 'veto')
-CUT_HIGH_CHI2, CUT_LOW_CHI2 = 0.139, 0.142
+CUT_HIGH_CHI2, CUT_LOW_CHI2 = 0.139, 0.144
 
-# Truth matching exists in MC only
-MC_REQUIRE_TRUTH_PION = True
+# MC only
 MC_REQUIRE_SAME_VERTEX = False
 
 P_CORR_MIN, P_CORR_MAX = 1.0, 20.0     # momentum range of the correction

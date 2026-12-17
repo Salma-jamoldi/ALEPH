@@ -13,12 +13,11 @@ fitted momentum range. No ntuple is opened and no selection is applied here.
   --sample mc_truth : bethe_bloch_mc_truth.json  K_S vs 3-prong (truth-matched pions)
   --sample all      : the three plots (default)
 
-The curves, the bands and the ratio of the two parametrisations are drawn over the
-whole plotted range, from --xmin (default 0.3 GeV) to the upper end of the fitted
-ranges, also where only one of the samples has points. Outside its fitted range a
-curve is an extrapolation of the parametrisation. With --fitted-range-only, each
-curve is drawn only over its own fitted range and the ratio over the range common
-to both.
+Each curve and its band are drawn only over the fitted range of the sample, and the
+ratio over the range common to both. With --no-fitted-range-only, they are drawn over
+the whole plotted range, from --xmin (default 0.3 GeV) to the upper end of the fitted
+ranges, also where only one of the samples has points: outside its fitted range a
+curve is an extrapolation of the parametrisation.
 
 Comparison of the points when the binning differs
   The fitted points of the two samples sit at different momenta, so they cannot be
@@ -59,10 +58,11 @@ parser.add_argument("--ratio-points", choices=["ks", "tau", "both"], default="ks
 parser.add_argument("--suffix", default="",
                     help="appended to the output file names, e.g. _noflag or _flag")
 parser.add_argument("--xmin", type=float, default=0.3,
-                    help="lower end of the momentum axis and of the curves, in GeV (default 0.3)")
-parser.add_argument("--fitted-range-only", action="store_true",
+                    help="lower end of the momentum axis, and of the curves with --no-fitted-range-only, "
+                         "in GeV (default 0.3)")
+parser.add_argument("--fitted-range-only", action=argparse.BooleanOptionalAction, default=True,
                     help="draw each curve only over its own fitted range, and the ratio only "
-                         "over the range common to both")
+                         "over the range common to both (default: on)")
 args = parser.parse_args()
 os.makedirs(args.outdir, exist_ok=True)
 
@@ -279,7 +279,10 @@ def compare(name, cfg):
         sys.exit(f"[{name}] --xmin = {p_min} is not below the upper end of the range ({p_max})")
 
     def curve_range(res):
-        return (res["p_min"], res["p_max"]) if args.fitted_range_only else (p_min, p_max)
+        # fitted range = the bins of the fitted points
+        if args.fitted_range_only:
+            return res["points"][0]["p_low"], res["points"][-1]["p_high"]
+        return p_min, p_max
 
     ks_range, tau_range = curve_range(ks), curve_range(tau)
     ratio_min = max(ks_range[0], tau_range[0])

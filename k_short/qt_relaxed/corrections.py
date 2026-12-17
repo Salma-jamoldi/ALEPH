@@ -9,15 +9,16 @@ Every MC pion has its dE/dx multiplied by
     w(p) = BB_data(p) / BB_MC(p),
 
 evaluated at the pion's own momentum, where BB_data and BB_MC are the Bethe-Bloch
-parametrisations of the K_S pions in data and in truth-matched MC. Both are read
+parametrisations of the K_S pions in data and in MC selected like the data. Both are read
 (central values) from the JSON files written by bethe.py:
 
     <ks-dir>/bethe_bloch_data.json        K_S, data
-    <ks-dir>/bethe_bloch_mc_truth.json    K_S, truth-matched MC
+    <ks-dir>/bethe_bloch_mc.json          K_S, MC without truth matching
 
 K_S selection (the one of the K_S dE/dx fits)
   Lxy = sqrt(vx^2 + vy^2) < KS_LXY_MAX, |vz| < KS_VZ_MAX, qT > KS_QT_MIN;
-  both daughters pooled, dE/dx > 0; in MC, |pdg| == 211 (MC_REQUIRE_TRUTH_PION).
+  both daughters pooled, dE/dx > 0. The same in MC; with MC_REQUIRE_TRUTH_PION,
+  |pdg| == 211 as well.
 
 In every momentum bin the normalised dE/dx distributions of data, raw MC and
 corrected MC are drawn, with the MC/data ratios underneath. For raw and corrected
@@ -57,7 +58,7 @@ ROOT.gROOT.SetBatch(True)
 parser = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("--ks-dir", required=True,
-                    help="bethe.py output directory of the K_S pions (data and truth-matched MC)")
+                    help="bethe.py output directory of the K_S pions (data and MC)")
 parser.add_argument("--outdir", required=True, help="output directory (free choice)")
 parser.add_argument("--data-path", default="/eos/user/s/sjamoldi/k_short/data/data.root")
 parser.add_argument("--mc-path", default="/eos/user/s/sjamoldi/k_short/mc/*/mc.root")
@@ -68,14 +69,13 @@ args = parser.parse_args()
 # --------------------------------------------------------------------------
 TREE_NAME = "events"
 KS_DATA_JSON = "bethe_bloch_data.json"
-KS_MC_JSON = "bethe_bloch_mc_truth.json"
+# The data cannot be truth-matched, so the MC is not either
+MC_REQUIRE_TRUTH_PION = False
+KS_MC_JSON = "bethe_bloch_mc_truth.json" if MC_REQUIRE_TRUTH_PION else "bethe_bloch_mc.json"
 PARAMETER_ORDER = ["P2", "P3", "P4", "P5"]
 
 # K_S selection (keep identical to the K_S dynamic fit)
 KS_LXY_MAX, KS_VZ_MAX, KS_QT_MIN = 30.0, 100.0, 0.05
-
-# Truth matching exists in MC only
-MC_REQUIRE_TRUTH_PION = True
 
 P_CORR_MIN, P_CORR_MAX = 1.0, 20.0     # momentum range of the correction
 
