@@ -57,7 +57,7 @@ python pair_cosines.py
 
 The momentum range is $1 \le p < 20$ GeV. For the data, the bin edges are computed such that each bin holds `N_PER_BIN = 250` candidates passing the selection. The last bin takes the remainder and holds between 250 and 499 candidates. For MC, `--edges` is mandatory and the edges of the data run are read from `bin_edges.txt`. The truth requirement of `--pdg` is applied to the fitted candidates but not to the definition of the edges.
 
-Each bin is fitted independently. The fit window is centred on the mean $\mu_0$ of the $\mathrm{d}E/\mathrm{d}x$ values in the bin and spans $[\mu_0 - 0.15,\, \mu_0 + 0.15]$, which restricts the fit to the core of the distribution. A bin with fewer than 30 candidates, or fewer than 30 inside the window, is skipped. The model is a Gaussian with a free yield,
+Each bin is fitted independently. The fit window is centred on the median $\mu_0$ of the $\mathrm{d}E/\mathrm{d}x$ values in the bin and spans $[\mu_0 - 0.15,\, \mu_0 + 0.15]$, which restricts the fit to the core of the distribution. A bin with fewer than 30 candidates, or fewer than 30 inside the window, is skipped. The model is a Gaussian with a free yield,
 
 $$
 \mathrm{d}N/\mathrm{d}x = N\,\mathcal{G}(x;\,\mu,\,\sigma),
@@ -95,17 +95,17 @@ In all comparison scripts, the curves are drawn with their central parameters, a
 
 ### Three-prong samples (`bethe_comp.py`)
 
-The script compares the truth-matched MC with the data (`compare_mc_truth_over_data.pdf`) and the MC without truth matching with the truth-matched MC (`compare_mc_over_mc_truth.pdf`). The main pad shows the points, curves and bands of both samples. The ratio pad shows the ratio of the curves with its band and the ratio of the fitted points, taken bin by bin over the bins common to both samples. The script requires the same particle mass and fitted momentum range in all JSON files, and skips a comparison if one of its files is missing.
+The script compares the MC selected like the data, without truth matching, with the data (`compare_mc_over_data.pdf`), the truth-matched MC with the data (`compare_mc_truth_over_data.pdf`) and the MC without truth matching with the truth-matched MC (`compare_mc_over_mc_truth.pdf`). The main pad shows the points, curves and bands of both samples. The ratio pad shows the ratio of the curves with its band and the ratio of the fitted points, taken bin by bin over the bins common to both samples. The script requires the same particle mass and fitted momentum range in all JSON files, and skips a comparison if one of its files is missing.
 
 ### $K_S$ against three-prong pions (`ks_tau_comp.py`)
 
-The script compares the parametrisation of the pions from $K_S$ decays with that of the three-prong pions, for `data`, `mc` and `mc_truth` (`--sample`). By default, the curves, bands and the ratio of the parametrisations are drawn over the whole range from `--xmin` (default 0.3 GeV) to the upper end of the fitted ranges, which extrapolates a curve outside its own fitted range. With `--fitted-range-only`, each curve is drawn only over its own fitted range and the ratio over the range common to both.
+The script compares the parametrisation of the pions from $K_S$ decays with that of the three-prong pions, for `data`, `mc` and `mc_truth` (`--sample`). Each curve is drawn only over its own fitted range and the ratio over the range common to both. With `--no-fitted-range-only`, the curves, bands and the ratio are drawn over the whole range from `--xmin` (default 0.3 GeV) to the upper end of the fitted ranges, which extrapolates a curve outside its own fitted range.
 
 The $K_S$ and the three-prong samples have different bins, so the fitted points cannot be divided bin by bin. Each point is therefore divided by the other sample's curve at its own momentum, and carries only its own error, since the uncertainty of the curve is the band. The option `--ratio-points` selects the $K_S$ points over the three-prong curve (`ks`, the default), the $K_S$ curve over the three-prong points (`tau`, open markers) or both. If the two samples share identical bins, the points are divided bin by bin with both errors combined. The option `--suffix` is appended to the output file names, which keeps the results for different three-prong selections apart.
 
 ### `isChargedHad` selection against veto selection (`flag_vs_noflag.py`)
 
-The script compares the parametrisation obtained with the `isChargedHad` selection and no veto (`--flag-dir`) with that of the veto selection of this directory (`--veto-dir`). Both directories are `bethe.py` output directories, and the two selections are assumed to share the momentum bins, so the ratio veto/flag is taken bin by bin. The script checks the selection recorded in the JSON files and warns if it does not correspond to the expected pairing, or if the truth requirements differ between the two runs. The axis ranges are determined from the curves and points, and can be fixed with `--y-range` and `--ratio-range`.
+The script compares the parametrisation obtained with the `isChargedHad` selection and no veto (`--flag-dir`) with that of the veto selection of this directory (`--veto-dir`). Both directories are `bethe.py` output directories, and the two selections are assumed to share the momentum bins, so the ratio veto/flag is taken bin by bin. The script checks the selection recorded in the JSON files: it stops if it does not correspond to the expected pairing, and warns if the truth requirements differ between the two runs. The axis ranges are determined from the curves and points, and can be fixed with `--y-range` and `--ratio-range`.
 
 ## Correction from the $K_S$ pions (`correction.py`)
 
@@ -115,11 +115,11 @@ $$
 w(p) = \frac{\mathrm{BB}_\mathrm{data}(p)}{\mathrm{BB}_\mathrm{MC}(p)},
 $$
 
-evaluated at the momentum of the candidate, where $\mathrm{BB}_\mathrm{data}$ and $\mathrm{BB}_\mathrm{MC}$ are the central Bethe-Bloch parametrisations of the $K_S$ pions in data and in truth-matched MC. They are read from `bethe_bloch_data.json` and `bethe_bloch_mc_truth.json` in `--ks-dir`. The uncertainty of the parametrisations is not propagated. The script warns if the fitted range of the $K_S$ parametrisations does not cover 1 to 20 GeV.
+evaluated at the momentum of the candidate, where $\mathrm{BB}_\mathrm{data}$ and $\mathrm{BB}_\mathrm{MC}$ are the central Bethe-Bloch parametrisations of the $K_S$ pions in data and in MC selected like the data. They are read from `bethe_bloch_data.json` and `bethe_bloch_mc.json` in `--ks-dir`. The uncertainty of the parametrisations is not propagated. The script warns if the fitted range of the $K_S$ parametrisations does not cover 1 to 20 GeV.
 
 In each momentum bin, the normalised $\mathrm{d}E/\mathrm{d}x$ distributions of data, raw MC and corrected MC are drawn in the window $0.8 \le \mathrm{d}E/\mathrm{d}x < 2.0$, together with the MC/data ratios. For both the raw and the corrected MC, two figures of merit against the data are computed on the candidates in this window. The first is the two-sample $\chi^2/\mathrm{ndf}$ of the 40-bin histograms of unweighted counts, with the totals of the two samples taken into account and ndf equal to the number of non-empty bins minus one. The second is the Kolmogorov-Smirnov distance $D$, the maximum difference between the empirical cumulative distributions, computed unbinned. Both are shown in the legend and written, together with $\chi^2$ and ndf separately, to `summary.txt`.
 
-Three momentum binnings run in one go, each in its own subdirectory of `--outdir`: `1_20GeV_fine` (1 to 2 GeV in 0.5 GeV bins, then 2 to 20 GeV in 1 GeV bins), `10_15_20GeV` (the bins 10 to 15 GeV and 15 to 20 GeV) and `8_20GeV_step3` (8 to 20 GeV in 3 GeV bins). The option `--selection veto` reproduces the selection of this directory, while `--selection flag` requires `pfcand3_isChargedHad == 1` without the veto. In MC, $\lvert\mathrm{pdg}\rvert = 211$ is required, and the same-vertex requirement is switched by `MC_REQUIRE_SAME_VERTEX`.
+Three momentum binnings run in one go, each in its own subdirectory of `--outdir`: `1_20GeV_fine` (1 to 2 GeV in 0.5 GeV bins, then 2 to 20 GeV in 1 GeV bins), `10_15_20GeV` (the bins 10 to 15 GeV and 15 to 20 GeV) and `8_20GeV_step3` (8 to 20 GeV in 3 GeV bins). The option `--selection veto` reproduces the selection of this directory, while `--selection flag` requires `pfcand3_isChargedHad == 1` without the veto. The MC is selected like the data; `MC_REQUIRE_TRUTH_PION` and `MC_REQUIRE_SAME_VERTEX` add the truth and same-vertex requirements.
 
 ## Opening angles of the three tracks (`pair_cosines.py`)
 

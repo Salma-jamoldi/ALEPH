@@ -161,10 +161,12 @@ def compare(name, flag, veto):
     # earlier (veto) version of bethe.py record the m_ee cuts and no 'conversion_veto' key.
     sf, sv = flag["settings"]["selection"], veto["settings"]["selection"]
     if not sf.get("ischargedhad_required", False):
-        print(f"Warning [{name}]: the flag-dir JSON does not record the isChargedHad requirement.")
+        sys.exit(f"[{name}] the --flag-dir JSON does not record the isChargedHad requirement: "
+                 f"are --flag-dir and --veto-dir exchanged?")
     veto_recorded = sv.get("conversion_veto", "cut_high_chi2" in sv)
     if not veto_recorded or sv.get("ischargedhad_required", False):
-        print(f"Warning [{name}]: the veto-dir JSON does not look like a veto-only selection.")
+        sys.exit(f"[{name}] the --veto-dir JSON is not a veto-only selection: "
+                 f"are --flag-dir and --veto-dir exchanged?")
     for key in ("truth_pion_required", "same_vertex_required"):
         if sf.get(key) != sv.get(key):
             print(f"Warning [{name}]: selection '{key}' differs between the two runs.")

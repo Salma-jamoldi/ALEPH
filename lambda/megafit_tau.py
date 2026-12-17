@@ -60,13 +60,13 @@ SHOW_ONLY_FIT_REGION = True   # True: draw only the points, curve and axis range
 # --------------------------------------------------------------------------
 def proton_momenta(ntuple, truth, pfx="lam_trk1", vtx="lam", qt_min=0.05,
                    lxy_max=30.0, vz_max=100.0, true_pdg=2212):
-    """Protons from Lambda: radius < lxy_max, vz < vz_max, qt > qt_min, dE/dx > 0."""
+    """Protons from Lambda: radius < lxy_max, |vz| < vz_max, qt > qt_min, dE/dx > 0."""
     def fn():
         p_br, d_br, pdg_br = f"{pfx}_p", f"{pfx}_dEdx_wires_value", f"{pfx}_truePdg"
         vx, vy, vz, qt = f"{vtx}_vx", f"{vtx}_vy", f"{vtx}_vz", f"{vtx}_qt"
         br = [p_br, d_br, vx, vy, vz, qt] + ([pdg_br] if truth else [])
         a = uproot.concatenate(f"{ntuple}:{TREE_NAME}", br, library="ak")
-        sel = ((np.sqrt(a[vx] ** 2 + a[vy] ** 2) < lxy_max) & (a[vz] < vz_max)
+        sel = ((np.sqrt(a[vx] ** 2 + a[vy] ** 2) < lxy_max) & (abs(a[vz]) < vz_max)
                & (a[qt] > qt_min) & (a[d_br] > 0))
         if truth:
             sel = sel & (abs(a[pdg_br]) == true_pdg)
@@ -75,17 +75,18 @@ def proton_momenta(ntuple, truth, pfx="lam_trk1", vtx="lam", qt_min=0.05,
 
 
 def tau_pion_momenta(ntuple, cut_high=TAU_CUT_HIGH_CHI2, cut_low=TAU_CUT_LOW_CHI2,
-                     truth_br=None, true_pdg=211, dedx_positive=False):
+                     truth_br=None, true_pdg=211, same_vertex=False):
     """Pions from 3-prong taus (pfcand3_*), with the conversion veto of the fits:
     exactly two opposite-sign converged pairs per event; the pair with the lower
-    chi2 must have m_ee > cut_low and the one with the higher chi2 m_ee > cut_high."""
+    chi2 must have m_ee > cut_low and the one with the higher chi2 m_ee > cut_high.
+    dE/dx > 0; with same_vertex, jet3_same_vertex == 1 (as in the truth-matched fits)."""
     def fn():
         br = ["pfcand3_p", "tau3_pair_charge", "tau3_pair_converged",
-              "tau3_pair_mee", "tau3_pair_chi2"]
-        if dedx_positive:
-            br.append("pfcand3_dEdx_wires_value")
+              "tau3_pair_mee", "tau3_pair_chi2", "pfcand3_dEdx_wires_value"]
         if truth_br:
             br.append(truth_br)
+        if same_vertex:
+            br.append("jet3_same_vertex")
         a = uproot.concatenate(f"{ntuple}:{TREE_NAME}", br, library="ak")
 
         a = a[ak.num(a["pfcand3_p"]) > 0]
@@ -101,11 +102,11 @@ def tau_pion_momenta(ntuple, cut_high=TAU_CUT_HIGH_CHI2, cut_low=TAU_CUT_LOW_CHI
         a = a[passed]
 
         p = a["pfcand3_p"]
-        sel = ak.ones_like(p, dtype=bool)
-        if dedx_positive:
-            sel = sel & (a["pfcand3_dEdx_wires_value"] > 0)
+        sel = a["pfcand3_dEdx_wires_value"] > 0
         if truth_br:
             sel = sel & (abs(a[truth_br]) == true_pdg)
+        if same_vertex:
+            sel = sel & (a["jet3_same_vertex"] == 1)
         return ak.to_numpy(ak.flatten(p[sel], axis=None)).astype(np.float64)
     return fn
 
@@ -118,7 +119,7 @@ def species(name, mass, fit_dir, ntuple, momenta_fn, p_min, p_max=20.0):
 # --------------------------------------------------------------------------
 # Samples
 # --------------------------------------------------------------------------
-TAU_DIR = "/afs/cern.ch/work/s/sjamoldi/private/ALEPH/ntuple-production/fits_Ztautau/3prong_mee"
+TAU_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "fits_Ztautau", "3prong_mee")
 PROTON_MC_NTUPLE = "/eos/user/s/sjamoldi/lambda/mc/mc.root"
 PROTON_DATA_NTUPLE = "/eos/user/s/sjamoldi/lambda/data/data.root"
 TAU_MC_NTUPLE = "/eos/user/s/sjamoldi/new/mc_try1.root"                    # EDIT
@@ -136,7 +137,8 @@ SAMPLES = [
              species("proton", M_P, "mc_truth_fits_results", PROTON_MC_NTUPLE,
                      proton_momenta(PROTON_MC_NTUPLE, truth=True), p_min=0.65),
              species("tau pion", M_PI, os.path.join(TAU_DIR, "mc_truth_fit_results"), TAU_MC_NTUPLE,
-                     tau_pion_momenta(TAU_MC_NTUPLE, truth_br=TAU_MC_TRUTH_BRANCH), p_min=1.0),
+                     tau_pion_momenta(TAU_MC_NTUPLE, truth_br=TAU_MC_TRUTH_BRANCH,
+                                      same_vertex=True), p_min=1.0),
          ]),
     dict(name="mc_nontruth", label="MC no truth", rgb=[(211, 41, 104), (232, 140, 170)],
          species=[

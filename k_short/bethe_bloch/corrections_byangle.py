@@ -6,10 +6,10 @@ The correction multiplies the dE/dx of each MC pion by
     w(p) = BB_data(p) / BB_MC(p),
 
 evaluated at the pion's own momentum. BB_data and BB_MC are the central Bethe-Bloch
-parametrisations of the K_S pions in data and truth-matched MC, read from
+parametrisations of the K_S pions in data and in MC selected like the data, read from
 
     <ks-dir>/bethe_bloch_data.json
-    <ks-dir>/bethe_bloch_mc_truth.json
+    <ks-dir>/bethe_bloch_mc.json
 
 For raw and corrected MC against data, in every panel, the legend shows
   chi2/ndf : two-sample chi^2 of the histograms of unweighted counts (totals of the
@@ -38,7 +38,7 @@ ROOT.gROOT.SetBatch(True)
 parser = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("--ks-dir", required=True,
-                    help="bethe.py output directory of the K_S pions (data and truth-matched MC)")
+                    help="bethe.py output directory of the K_S pions (data and MC)")
 parser.add_argument("--outdir", default="dedx_ks_by_pair_angle", help="output directory")
 args = parser.parse_args()
 
@@ -53,7 +53,9 @@ MC_PATH = "/eos/user/s/sjamoldi/k_short/mc/*/mc.root"
 TREE_NAME = "events"
 
 KS_DATA_JSON = "bethe_bloch_data.json"
-KS_MC_JSON = "bethe_bloch_mc_truth.json"
+# The data cannot be truth-matched, so the MC is not either
+MC_REQUIRE_TRUTH_PION = False
+KS_MC_JSON = "bethe_bloch_mc_truth.json" if MC_REQUIRE_TRUTH_PION else "bethe_bloch_mc.json"
 PARAMETER_ORDER = ["P2", "P3", "P4", "P5"]
 
 # K_S selection (keep identical to the K_S dynamic fit)
@@ -194,7 +196,8 @@ def load_ks_pions(path, is_mc, dirs):
                 "ks_trk1_dEdx_wires_value", "ks_trk2_dEdx_wires_value",
                 "ks_vx", "ks_vy", "ks_vz", "ks_qt"]
     branches += list(dirs[1]) + list(dirs[2])
-    if is_mc:
+    use_truth = is_mc and MC_REQUIRE_TRUTH_PION
+    if use_truth:
         branches += ["ks_trk1_truePdg", "ks_trk2_truePdg"]
     a = uproot.concatenate(f"{path}:{TREE_NAME}", branches, library="ak")
 
@@ -210,7 +213,7 @@ def load_ks_pions(path, is_mc, dirs):
     for k in (1, 2):
         # selection on the track that is drawn; the partner is only used for the angle
         sel = cand & (a[f"ks_trk{k}_dEdx_wires_value"] > 0)
-        if is_mc:
+        if use_truth:
             sel = sel & (abs(a[f"ks_trk{k}_truePdg"]) == 211)
         p_all.append(ak.to_numpy(ak.flatten(a[f"ks_trk{k}_p"][sel], axis=None)).astype(np.float64))
         d_all.append(ak.to_numpy(ak.flatten(a[f"ks_trk{k}_dEdx_wires_value"][sel], axis=None)).astype(np.float64))
@@ -299,7 +302,7 @@ def draw_panel(top, bot, tag, vals_data, vals_raw, vals_corr, p_low, p_high, cla
     leg.SetFillStyle(0)
     leg.SetTextSize(0.035)
     leg.AddEntry(h_data, f"Data (N = {len(vals_data)})", "PE")
-    leg.AddEntry(h_raw, f"MC, truth-matched: #chi^{{2}}/ndf = "
+    leg.AddEntry(h_raw, f"MC: #chi^{{2}}/ndf = "
                         f"{st['chi2_raw'] / st['ndf_raw']:.2f}, D = {st['ks_raw']:.3f}", "L")
     leg.AddEntry(h_corr, f"MC, corrected: #chi^{{2}}/ndf = "
                          f"{st['chi2_corr'] / st['ndf_corr']:.2f}, D = {st['ks_corr']:.3f}", "L")

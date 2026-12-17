@@ -253,7 +253,7 @@ study("pion", "Pion sample (pfcand3)", p, dedx, pdg,
       [("nocut", "No rejection", "grey", np.ones(len(p), dtype=bool)),
        ("flag", "isChargedHad", BLUE, flag),
        ("veto", "Conversion veto", PINK, veto)],
-      read_edges(args.pion_edges, "pion"), "pi", np.mean)
+      read_edges(args.pion_edges, "pion"), "pi", np.median)
 
 # ---- protons from Lambda (track 1) ---------------------------------------
 df = ROOT.RDataFrame(TREE, LAMBDA_MC)
@@ -290,6 +290,6 @@ pdg = np.abs(flatten(arr["pdg_c"]))
 
 study("ks_pion", r"Pion sample ($K_S$ daughters)", p, dedx, pdg,
       [("fit", "Fit selection", PURPLE, np.ones(len(p), dtype=bool))],
-      read_edges(args.ks_edges, "ks"), "pi", np.mean)
+      read_edges(args.ks_edges, "ks"), "pi", np.median)
 
 print(f"\nPlots and tables saved in '{args.outdir}/'")

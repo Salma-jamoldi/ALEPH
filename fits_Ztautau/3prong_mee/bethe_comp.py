@@ -5,6 +5,7 @@ produces one plot per comparison, each with the fitted points and curves (with
 1 sigma bands) in the main pad and, beneath, the ratio of the curves (with its
 band) and the ratio of the fitted points:
 
+  mc / data          : MC selected like the data (no truth matching) over data
   mc_truth / data    : MC with truth-matched pions over data
   mc / mc_truth      : MC without truth matching over MC with truth matching
 
@@ -46,6 +47,8 @@ LABELS = {
 
 # numerator / denominator of each comparison
 COMPARISONS = [
+    dict(tag="mc_over_data", num="mc", den="data",
+         ratio_title="MC / data", ratio_range=(0.95, 1.05)),
     dict(tag="mc_truth_over_data", num="mc_truth", den="data",
          ratio_title="MC (truth) / data", ratio_range=(0.95, 1.05)),
     dict(tag="mc_over_mc_truth", num="mc", den="mc_truth",

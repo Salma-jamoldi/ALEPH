@@ -26,7 +26,7 @@ The plots obtained here however, use the same binning as with the mee veto (so t
 
 ## Gaussian-core fit
 
-Each momentum bin is fitted independently. The fitting procedure is the following. The window is centred on the mean $\mu_0$ of the selected $\mathrm{d}E/\mathrm{d}x$ values of the bin and spans $[\mu_0 - 0.15,\, \mu_0 + 0.15]$. Only candidates inside the window enter the fit, which restricts the fit to the core of the distribution and suppresses the tails. A bin is skipped if it holds fewer than 30 candidates in total or fewer than 30 inside the window.
+Each momentum bin is fitted independently. The fitting procedure is the following. The window is centred on the median $\mu_0$ of the selected $\mathrm{d}E/\mathrm{d}x$ values of the bin and spans $[\mu_0 - 0.15,\, \mu_0 + 0.15]$. Only candidates inside the window enter the fit, which restricts the fit to the core of the distribution and suppresses the tails. A bin is skipped if it holds fewer than 30 candidates in total or fewer than 30 inside the window.
 
 The model is a Gaussian multiplied by a free yield,
 
@@ -36,7 +36,7 @@ $$
 
 with $\mu$ (`mean1`), $\sigma$ (`width1`) and $N$ (`n_sig1`) floating. The probability density function is normalised over the fit window. The fit is an unbinned extended maximum-likelihood fit performed with RooFit. The starting value of $\mu$ is the position of the maximum of a 25-bin histogram of the windowed values, $\sigma$ starts at 0.06 and is bounded between 0.01 and 0.15, and the likelihood is evaluated with the `Offset` option for numerical stability.
 
-The plots of each bin show the fit over the data and a pull panel underneath. The quoted $\chi^2/\mathrm{ndf}$ is computed from a 25-bin display histogram and serves as a visual check of the fit quality only, since the fit itself is unbinned. Because the window is centred on the sample mean and truncated, the fitted $\mu$ and $\sigma$ describe the core of the distribution and not its full moments.
+The plots of each bin show the fit over the data and a pull panel underneath. The quoted $\chi^2/\mathrm{ndf}$ is computed from a 25-bin display histogram and serves as a visual check of the fit quality only, since the fit itself is unbinned. Because the window is centred on the sample median and truncated, the fitted $\mu$ and $\sigma$ describe the core of the distribution and not its full moments.
 
 ### Output of `dedx_fit.py`
 

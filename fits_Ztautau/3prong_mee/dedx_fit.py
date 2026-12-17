@@ -82,8 +82,8 @@ P_END = 20.0
 N_PER_BIN = 250
 FIXED_STEP = 1.0
 
-# Fit window = [mean - WINDOW_BELOW, mean + WINDOW_ABOVE], centred on the mean
-# dE/dx of the candidates in the bin.
+# Fit window = [median - WINDOW_BELOW, median + WINDOW_ABOVE], centred on the
+# median dE/dx of the candidates in the bin.
 WINDOW_BELOW = 0.15
 WINDOW_ABOVE = 0.15
 MIN_ENTRIES = 30           # skip bins with fewer entries in the window
@@ -224,7 +224,7 @@ for i in range(len(p_range) - 1):
         edges_rows.append((p_low, p_high, len(flat_all), 0))
         continue
 
-    window_centre = float(np.mean(flat_all))
+    window_centre = float(np.median(flat_all))
     fit_range_low = window_centre - WINDOW_BELOW
     fit_range_high = window_centre + WINDOW_ABOVE
 
